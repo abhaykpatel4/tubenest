@@ -74,13 +74,25 @@
   /* YouTube opens a menu entry as soon as it is highlighted, and these two pages take
    * the focus away, so one could not scroll past them. They get a dummy command here
    * and are opened from onKey() when OK is pressed. */
+  /* YouTube shows these two as separate full screens. Under a "topic" name they open beside the menu
+     as soon as they are highlighted, like Music or News; the request then asks for the real page. */
   var MENU = {
-    'Watch later': ['SCHEDULE', '#/browse?c=FEmy_youtube&params=cAc%253D', 'FEmy_youtube'],
-    'History': ['WATCH_HISTORY', '#/browse?c=FEhistory', 'FEhistory']
+    'Watch later': ['SCHEDULE', 'FEtopics_tubenest_later', 'FEmy_youtube'],
+    'History': ['WATCH_HISTORY', 'FEtopics_tubenest_history', 'FEhistory']
+  };
+  var REAL_PAGES = {
+    FEtopics_tubenest_later: { browseId: 'FEmy_youtube', params: 'cAc%3D' },
+    FEtopics_tubenest_history: { browseId: 'FEhistory' }
+  };
+  var realStringify = JSON.stringify;
+  JSON.stringify = function (o) {
+    var page = o && typeof o === 'object' && o.context && REAL_PAGES[o.browseId], args = arguments;
+    if (page) { args = Array.prototype.slice.call(args); args[0] = Object.assign({}, o, page); }
+    return realStringify.apply(this, args);
   };
   function guideEntry(title) {
     return { guideEntryRenderer: {
-      navigationEndpoint: { signalAction: { signal: 'TUBENEST_PAGE' } },
+      navigationEndpoint: { browseEndpoint: { browseId: MENU[title][1] } },
       icon: { iconType: MENU[title][0] }, formattedTitle: { simpleText: title }
     } };
   }
@@ -817,10 +829,6 @@
       if (label === 'Player options') { menu = playerMenu(); }
       else if (label === 'Shuffle / repeat') { menu = modeMenu(); }
       else if (label === 'Next' && opts.mode === 'shuffle' && playRandom()) { stop(e); swallowUp[k] = true; return; }
-    } else {
-      var entry = document.querySelector('ytlr-guide-entry-renderer.zylon-focus');
-      var page = entry && MENU[(entry.textContent || '').trim()];
-      if (page) { stop(e); swallowUp[k] = true; location.hash = page[1]; return; }
     }
     if (menu) { stop(e); swallowUp[k] = true; open(menu); }
   }

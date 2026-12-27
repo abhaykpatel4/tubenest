@@ -26,7 +26,7 @@ Android). It wraps `youtube.com/tv` in a WebView and adds a few things the stock
   and play them on the TV:
   - a built-in web server (port `8080`) runs while the app is open;
   - the YouTube home screen shows the phone page's address and QR code, and **☰** opens *My Videos* with a QR code;
-  - the phone page (phone or PC) uploads, lists and deletes videos and makes thumbnails;
+  - the phone page (phone or PC) uploads, lists and deletes videos, makes thumbnails, and starts a saved video on the TV;
   - **Manage** on the TV deletes videos, or only their subtitles / added audio;
   - optional extras for a video: subtitles (`.srt` / `.vtt`) and an `.mp3` that plays instead of the video's own sound;
   - playback uses Vega's native media player (OK = play/pause, ◀ ▶ = 10 s, ▼ = next, Back = close);
@@ -80,7 +80,7 @@ and a Fire TV Stick with Vega OS in developer mode.
 cd native-server
 npm install
 npm run build
-npm pack --ignore-scripts          # -> amazon-devices-sockserver-0.1.6.tgz
+npm pack --ignore-scripts          # -> amazon-devices-sockserver-0.1.7.tgz
 
 # 2. Build the app (it depends on the packed .tgz above)
 cd ../app

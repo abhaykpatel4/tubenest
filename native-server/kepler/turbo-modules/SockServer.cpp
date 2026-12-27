@@ -3,7 +3,7 @@
 //   POST /api/upload?name=X    raw request body is the file
 //   POST /api/delete?name=X    delete a stored video
 //   GET  /<code>               the page; every other device needs this code (k=<code>) for all of the API
-//   POST /api/send?type=T&v=X  something for the app to do: typing, search, toggle, seekby, seekto, next
+//   POST /api/send?type=T&v=X  something for the app to do: typing, search, toggle, seekby, seekto, next, play
 //   GET  /api/state            what is playing
 //   POST /api/live?name&size   play a video that stays on the phone; the page then loops over
 //   GET  /api/pull?id          ...which piece the player needs, and
@@ -635,7 +635,7 @@ void SockServer::pushEvent(const std::string& type, const std::string& value) {
 }
 
 void SockServer::handleSend(int client, Request& req) {
-  static const std::set<std::string> kTypes = {"typing", "search", "toggle", "seekby", "seekto", "next"};
+  static const std::set<std::string> kTypes = {"typing", "search", "toggle", "seekby", "seekto", "next", "play"};
   const std::string& type = req.query["type"];
   const std::string& v = req.query["v"];
   if (!kTypes.count(type) || v.size() > 1000) return sendSimple(client, 400, "text/plain", "bad request");

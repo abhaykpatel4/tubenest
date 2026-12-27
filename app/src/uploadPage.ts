@@ -53,6 +53,9 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
   .row .meta { color:var(--dim); font-size:13px; }
   .row button { background:transparent; border:1px solid var(--line); color:var(--text);
                 border-radius:10px; padding:8px 12px; font-size:14px; }
+  .row .acts { display:flex; gap:8px; }
+  .row button.tv { background:linear-gradient(90deg,var(--accent),var(--accent2)); border-color:transparent; color:#fff; font-weight:600; }
+  @media (max-width:640px) { .row { flex-wrap:wrap; } .row .acts { width:100%; } .row .acts > * { flex:1; } .row .acts button { width:100%; } }
   .row button.del:hover { border-color:var(--bad); color:var(--bad); }
   .bar { height:6px; border-radius:6px; background:var(--line); margin-top:6px; overflow:hidden; }
   .bar i { display:block; height:100%; width:0; background:var(--ok); transition:width .2s; }
@@ -274,8 +277,9 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
         return '<div class="row">' + (thumbs[t] ? '<img src="/v/' + encodeURIComponent(t) + '?' + K + '">' : '<div class="noimg"></div>') +
           '<div class="name">' + esc(f.name) +
           '<div class="meta">' + fmt(f.size) + ' &middot; ' + new Date(f.mtime * 1000).toLocaleString() + '</div>' + extraButtons(f.name, have) + '</div>' +
-          '<a href="/v/' + encodeURIComponent(f.name) + '?' + K + '" target="_blank"><button>Play</button></a>' +
-          '<button class="del" data-name="' + esc(f.name) + '">Delete</button></div>';
+          '<div class="acts"><button class="tv" data-name="' + esc(f.name) + '">Play on TV</button>' +
+          '<a href="/v/' + encodeURIComponent(f.name) + '?' + K + '" target="_blank"><button>Play here</button></a>' +
+          '<button class="del" data-name="' + esc(f.name) + '">Delete</button></div></div>';
       }).join('');
       makeThumbs(vids.filter(function (f) { return !thumbs[f.name + '.thumb.jpg']; }));
     }).catch(function () {
@@ -299,6 +303,17 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
       } else if (confirm('Remove the ' + (kind === 'sub' ? 'subtitles' : 'added audio') + ' from "' + video + '"?')) {
         removeAll(video, kind === 'sub' ? SUBS : AUDIO).then(refresh);
       }
+      return;
+    }
+    var tv = e.target.closest('button.tv');
+    if (tv) {
+      tv.disabled = true;
+      tell('play', tv.getAttribute('data-name')).then(function (r) {
+        if (!r.ok) { throw new Error(); }
+        window.scrollTo({top: 0, behavior: 'smooth'}); // the controls appear there
+        setTimeout(look, 1500);
+      }).catch(function () { tv.textContent = 'TV not reached'; })
+        .then(function () { setTimeout(function () { tv.disabled = false; tv.textContent = 'Play on TV'; }, 2500); });
       return;
     }
     var b = e.target.closest('button.del');

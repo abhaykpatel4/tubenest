@@ -149,6 +149,16 @@ export const App = () => {
       setPlaying(v.slice(v.indexOf('/') + 1));
       return;
     }
+    if (type === 'play') { // a video saved on the stick
+      loadList().then(() => {
+        if (!filesRef.current.includes(v)) { return; }
+        playedRef.current = [];
+        failedRef.current = 0;
+        if (live) { stopLive(); }
+        setPlaying(v);
+      }).catch(() => {});
+      return;
+    }
     const n = Number(v) || 0;
     if (playing) {
       const p = playerRef.current;
@@ -201,23 +211,26 @@ export const App = () => {
   }, []);
 
   // The video from the phone was closed: the phone can stop sending.
-  useEffect(() => {
-    if (live && !playing) {
-      setLive('');
-      fetch(`${LOCAL}/api/live?size=0`, {method: 'POST'}).catch(() => {});
-    }
-  }, [live, playing]);
+  const stopLive = useCallback(() => {
+    setLive('');
+    fetch(`${LOCAL}/api/live?size=0`, {method: 'POST'}).catch(() => {});
+  }, []);
+  useEffect(() => { if (live && !playing) { stopLive(); } }, [live, playing, stopLive]);
 
+  const loadList = useCallback(() => fetch(`${LOCAL}/api/list`)
+    .then(r => r.text())
+    .then(txt => {
+      allFilesRef.current = (JSON.parse(txt).files as {name: string}[]).map(f => f.name);
+      filesRef.current = allFilesRef.current.filter(n => !isCompanion(n));
+      return txt;
+    }), []);
   const pushList = useCallback(() => {
-    fetch(`${LOCAL}/api/list`)
-      .then(r => r.text())
+    loadList()
       .then(txt => {
-        allFilesRef.current = (JSON.parse(txt).files as {name: string}[]).map(f => f.name);
-        filesRef.current = allFilesRef.current.filter(n => !isCompanion(n));
         webRef.current?.injectJavaScript(`window.__setData && window.__setData(${txt}, ${JSON.stringify(keyRef.current)});true;`);
       })
       .catch(() => {});
-  }, []);
+  }, [loadList]);
 
   useEffect(() => {
     if (mode !== 'videos') { return; }
