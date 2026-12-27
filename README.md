@@ -8,18 +8,26 @@ Android). It wraps `youtube.com/tv` in a WebView and adds a few things the stock
 - **Ad skipping** – video ads and sponsored tiles are removed.
 - **SponsorBlock** – sponsors, self-promo, "like & subscribe" reminders, intros and end screens are
   skipped using the public [SponsorBlock](https://sponsor.ajay.app) data; previews, non-music parts
-  and filler are optional. Each one can be switched in *Settings → Skip settings*.
+  and filler are optional. Each one can be switched in *Settings → Skip settings*. Skipped parts are
+  marked on the timeline, in a different colour for each type.
 - **Player options** – the gear button (or **☰** during a video) opens quality, shuffle / repeat /
   loop playlist, audio language, subtitles, speed and skip settings.
 - **Cleaner menu** – Shorts, Podcasts, Live, Movies & TV, Gaming and Sports are hidden; Watch later
   and History are in the menu; every item (plus News) can be switched on or off in
-  *Settings → Left menu*; YouTube's settings page is trimmed. *Settings → About TubeNest* shows the version.
+  *Settings → Left menu*; YouTube's settings are grouped into short sections. *Settings → About TubeNest* shows the version.
 - **Home screen** – smaller video rows so more fit, a larger search bar and a clock with seconds.
+- **Search from your phone** – scan the small QR code beside the clock and type, or speak with the mic
+  on your phone's keyboard; the TV follows as you type. (Vega OS gives web pages no microphone, so
+  YouTube's own voice search can't work and its button is hidden.)
+- **Phone controls** – the same page shows what is playing, with play/pause, 10-second skips, a seek bar and next.
+- **Play from your phone** – *Play on the TV* sends a video from the phone while it plays, without saving it on
+  the stick (keep the page open and the phone's screen on).
 - **My Videos** – upload your own videos to the Fire Stick from a phone or PC on the same Wi-Fi
   and play them on the TV:
   - a built-in web server (port `8080`) runs while the app is open;
-  - the YouTube home screen shows the upload link for 15 seconds after opening, and **☰** opens *My Videos* with a QR code;
-  - the upload page (phone/PC) uploads, lists and deletes videos and makes thumbnails;
+  - the YouTube home screen shows the phone page's address and QR code, and **☰** opens *My Videos* with a QR code;
+  - the phone page (phone or PC) uploads, lists and deletes videos and makes thumbnails;
+  - **Manage** on the TV deletes videos, or only their subtitles / added audio;
   - optional extras for a video: subtitles (`.srt` / `.vtt`) and an `.mp3` that plays instead of the video's own sound;
   - playback uses Vega's native media player (OK = play/pause, ◀ ▶ = 10 s, ▼ = next, Back = close);
   - **▲** switches between loop all, shuffle, repeat one and play once.
@@ -32,10 +40,11 @@ Android). It wraps `youtube.com/tv` in a WebView and adds a few things the stock
 | | |
 |---|---|
 | ![Home screen](docs/screenshots/home.jpg) Home | ![Left menu](docs/screenshots/menu.jpg) Left menu |
-| ![Search](docs/screenshots/search.jpg) Search | ![Player options](docs/screenshots/player-options.jpg) Player options |
-| ![Skip settings](docs/screenshots/skip-settings.jpg) Skip settings | ![Left menu settings](docs/screenshots/left-menu-settings.jpg) Left menu settings |
-| ![My Videos](docs/screenshots/my-videos.jpg) My Videos | ![Upload page](docs/screenshots/upload-page.jpg) Upload page (phone / PC) |
-| ![About TubeNest](docs/screenshots/about.jpg) About TubeNest | |
+| ![Skipped parts on the timeline](docs/screenshots/timeline.jpg) Skipped parts in colour (sample marks) | ![Player options](docs/screenshots/player-options.jpg) Player options |
+| ![Search](docs/screenshots/search.jpg) Search | ![My Videos](docs/screenshots/my-videos.jpg) My Videos |
+| ![Manage a video](docs/screenshots/manage-video.jpg) Manage a saved video | ![Skip settings](docs/screenshots/skip-settings.jpg) Skip settings |
+| ![Left menu settings](docs/screenshots/left-menu-settings.jpg) Left menu settings | ![Link TV and phone](docs/screenshots/link-tv-phone.jpg) Link TV & phone |
+| ![About TubeNest](docs/screenshots/about.jpg) About TubeNest | <img src="docs/screenshots/phone-page.jpg" alt="Phone page with search, playback controls and Play on the TV" width="330"><br>Phone page |
 
 Sample content: open movies by the [Blender Foundation / Blender Studio](https://studio.blender.org/films/).
 
@@ -71,7 +80,7 @@ and a Fire TV Stick with Vega OS in developer mode.
 cd native-server
 npm install
 npm run build
-npm pack --ignore-scripts          # -> amazon-devices-sockserver-0.1.1.tgz
+npm pack --ignore-scripts          # -> amazon-devices-sockserver-0.1.6.tgz
 
 # 2. Build the app (it depends on the packed .tgz above)
 cd ../app
@@ -101,5 +110,6 @@ videos. Uninstalling the app deletes them.
   pointed at a sideloaded app. Pin this app in *Your Apps* instead.
 - **Offline:** Vega OS blocks all apps with a system "network unavailable" screen when there is
   no internet. Saved videos play locally (almost no data) but the stick needs a connection.
-- **Security:** the upload page has no password; anyone on the same Wi-Fi can use it while the
-  app is open.
+- **Security:** the phone page has a private link; without its code the stick refuses everything. *Settings →
+  Link TV & phone → Phone link* makes a new one. The connection itself is plain HTTP, not encrypted, so use it
+  on a Wi-Fi network you trust.

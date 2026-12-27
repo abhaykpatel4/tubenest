@@ -2,7 +2,7 @@
 // media player (the WebView is not allowed to load them itself).
 import * as React from 'react';
 import {forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState} from 'react';
-import {Dimensions, Image, StyleSheet, Text, View} from 'react-native';
+import {AppState, Dimensions, Image, StyleSheet, Text, View} from 'react-native';
 import {AudioPlayer, KeplerVideoSurfaceView, VideoPlayer} from '@amazon-devices/react-native-w3cmedia';
 
 import {Cue, cueText, parseSubtitles} from './extras';
@@ -21,6 +21,8 @@ const px = (n: number) => Math.round(n * SCALE);
 export type PlayerHandle = {
   togglePause: () => void;
   seekBy: (seconds: number) => void;
+  seekTo: (seconds: number) => void;
+  state: () => {t: number; d: number; paused: boolean} | null;
   showInfo: () => void;
   toggleSubtitles: () => boolean; // false: this video has none
 };
@@ -29,6 +31,7 @@ type Props = {
   urls: string[]; // tried in order until one plays
   subtitles?: string; // address of an .srt / .vtt file
   audioUrls?: string[]; // audio to play instead of the video's own, tried in order
+  fromPhone: boolean; // the video is on a phone, which may stop sending it
   title: string;
   mode: PlayMode;
   onPlaying: () => void;
@@ -111,7 +114,11 @@ function followWithAudio(video: VideoPlayer, urls: string[], onFailed: () => voi
 }
 
 export const NativePlayer = forwardRef<PlayerHandle, Props>((props, ref) => {
-  const {urls, title, mode, subtitles, audioUrls} = props;
+  const {title, mode} = props;
+  // Kept from the first render: the stick's network address in them comes and goes with the
+  // Wi-Fi, and that must not restart a video that is stored on the stick.
+  const [{urls, subtitles, audioUrls}] = useState(props);
+  const wanted = useRef(true); // false once the user has paused
   const latest = useRef(props); // the handlers below outlive a render
   latest.current = props;
   const playerRef = useRef<VideoPlayer | null>(null);
@@ -172,8 +179,18 @@ export const NativePlayer = forwardRef<PlayerHandle, Props>((props, ref) => {
     p.addEventListener('ended', onEnded);
     p.addEventListener('error', onError);
 
+    // A phone that is locked or gone sends nothing: say so, and give up after a minute.
+    let lastTime = -1, stuck = 0;
     const tick = setInterval(() => {
       if (!alive) { return; }
+      if (latest.current.fromPhone && !failTimer.current) {
+        const moving = p.paused || p.currentTime !== lastTime;
+        if (moving && stuck >= 12) { setStatus(''); }
+        stuck = moving ? 0 : stuck + 1;
+        lastTime = p.currentTime;
+        if (stuck === 12) { setStatus('Waiting for the phone. Keep its page open and the screen on.'); }
+        if (stuck === 120) { latest.current.onFailed(); }
+      }
       setTime({cur: p.currentTime, dur: p.duration, paused: p.paused});
     }, 500);
 
@@ -193,9 +210,18 @@ export const NativePlayer = forwardRef<PlayerHandle, Props>((props, ref) => {
       p.deinitialize().catch(() => {});
       playerRef.current = null;
     };
-    // urls/title change => new player instance
+    // One player for as long as this video is open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [urls.join('|')]);
+  }, []);
+
+  // Vega's own screens (e.g. "no internet") pause the app: carry on afterwards.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state: unknown) => {
+      const p = playerRef.current;
+      if (state === 'active' && p && p.paused && wanted.current) { p.play(); }
+    });
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     if (!subtitles) { return; }
@@ -212,6 +238,7 @@ export const NativePlayer = forwardRef<PlayerHandle, Props>((props, ref) => {
     togglePause: () => {
       const p = playerRef.current;
       if (!p) { return; }
+      wanted.current = p.paused;
       if (p.paused) { p.play(); } else { p.pause(); }
       showOsd();
     },
@@ -221,6 +248,16 @@ export const NativePlayer = forwardRef<PlayerHandle, Props>((props, ref) => {
       const dur = isFinite(p.duration) ? p.duration : Number.MAX_SAFE_INTEGER;
       p.currentTime = Math.max(0, Math.min(dur - 1, p.currentTime + seconds));
       showOsd();
+    },
+    seekTo: (seconds: number) => {
+      const p = playerRef.current;
+      if (!p || !isFinite(p.duration)) { return; }
+      p.currentTime = Math.max(0, Math.min(p.duration - 1, seconds));
+      showOsd();
+    },
+    state: () => {
+      const p = playerRef.current;
+      return p && {t: p.currentTime || 0, d: isFinite(p.duration) ? p.duration : 0, paused: p.paused};
     },
     showInfo: showOsd,
     toggleSubtitles: () => {
@@ -242,7 +279,7 @@ export const NativePlayer = forwardRef<PlayerHandle, Props>((props, ref) => {
             const p = playerRef.current;
             if (!p) { return; }
             p.setSurfaceHandle(handle);
-            p.play();
+            if (wanted.current) { p.play(); }
           }}
           onSurfaceViewDestroyed={(_handle: string) => {
             playerRef.current?.clearSurfaceHandle(null as any);

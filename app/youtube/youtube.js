@@ -10,7 +10,7 @@
   /* ---------- options ---------- */
   var DEFAULTS = {
     ads: true, sponsor: true, selfpromo: true, interaction: true, intro: true, outro: true,
-    preview: false, music_offtopic: false, filler: false, endcards: true, toast: true,
+    preview: false, music_offtopic: false, filler: false, endcards: true, marks: true, toast: true,
     mode: 'next', quality: 'auto', audio: '', subs: null, speed: 1,
     menu: {} /* left menu items switched on or off by the user: key -> true / false */
   };
@@ -44,8 +44,12 @@
     ['music_offtopic', 'Non-music parts of music videos'],
     ['filler', 'Off-topic filler and jokes'],
     ['endcards', 'Hide end-screen video cards'],
+    ['marks', 'Show skipped parts on the timeline'],
     ['toast', 'Show a "Skipped" message']
   ];
+  /* SponsorBlock's usual colours (end screens a little lighter, to show up on a dark bar). */
+  var COLORS = { sponsor: '#00d400', selfpromo: '#ffff00', interaction: '#cc00ff', intro: '#00ffff', outro: '#4f5dff',
+    preview: '#008fd6', music_offtopic: '#ff9900', filler: '#7300ff' };
   function nameOf(list, id) {
     for (var i = 0; i < list.length; i++) { if (list[i][0] === id) { return list[i][1]; } }
     return '';
@@ -129,6 +133,16 @@
     if (s.indexOf('CLIENT_OVERLAY_TYPE_SEND_FEEDBACK') >= 0) { return 'FEEDBACK'; }
     return '';
   }
+  /* YouTube's sections that become one entry each, with their options in our panel. */
+  var GROUPS = {
+    SETTING_CAT_TVHTML5_DEVICE: { open: 'Open playback options', title: 'Playback' },
+    SETTING_CAT_TVHTML5_LINK_PHONE: { open: 'Open link options' },
+    SETTING_CAT_I18N_TV: { open: 'Open language options' },
+    SETTING_CAT_TVHTML5_HISTORY: { open: 'Open history options' }
+  };
+  var youtubeVersion = '';
+  var single = null; /* {group, at}: the page shows only this one of YouTube's options */
+  function textOf(t) { return !t ? '' : t.simpleText || (t.runs || []).map(function (x) { return x.text; }).join(''); }
   function cleanSettings(r) {
     r.items = r.items.filter(function (c) {
       var cat = c.settingCategoryCollectionRenderer;
@@ -141,12 +155,29 @@
       });
       return cat.items.length > 0;
     });
-    r.items[0].settingCategoryCollectionRenderer.items.unshift(
-      settingRow(SKIP_TITLE, 'Choose what is skipped: ads, sponsors, intros, end screens and more', OPEN_SKIP),
-      settingRow(MENU_TITLE, 'Choose which items the left menu shows', OPEN_MENU));
-    /* last in the list, with YouTube's own version details */
-    r.items[r.items.length - 1].settingCategoryCollectionRenderer.items.push(
-      settingRow(ABOUT_TITLE, 'Version and details of this app', OPEN_ABOUT));
+    var rows = [settingRow(SKIP_TITLE, '', OPEN_SKIP), settingRow(MENU_TITLE, '', OPEN_MENU)];
+    r.items = r.items.filter(function (c) {
+      var cat = c.settingCategoryCollectionRenderer, g = cat && GROUPS[cat.categoryId];
+      if (g) {
+        g.title = textOf(cat.title) || g.title; g.items = cat.items;
+        rows.push(settingRow(g.title, '', g.open));
+      } else if (cat && cat.items) {
+        /* YouTube's version is shown with ours */
+        cat.items = cat.items.filter(function (i) {
+          var v = i.settingReadOnlyItemRenderer;
+          if (!v || v.itemId !== 'ABOUT_APP_VERSION') { return true; }
+          youtubeVersion = textOf(v.settingStatusText);
+        });
+        return cat.items.length > 0;
+      }
+      return !g;
+    });
+    rows.push(settingRow(ABOUT_TITLE, '', OPEN_ABOUT));
+    if (single) {
+      rows = [single.group.items[single.at]]; r.items = [];
+    }
+    r.items.unshift({ settingCategoryCollectionRenderer: { categoryId: 'TUBENEST', items: rows,
+      title: single ? { runs: [{ text: single.group.title }] } : undefined } });
   }
   function settingRow(title, summary, button) {
     return { settingActionRenderer: {
@@ -266,15 +297,21 @@
     rows([''], 'transform:scale(' + SCALE + ');transform-origin:6.5rem 0;' + rowsWide + ';' + rowsHigh) +
     rows(['>yt-virtual-list'], rowsWide + ';' + rowsHigh) +
     rows([' ytlr-shelf-renderer', ' ytlr-horizontal-list-renderer', ' ytlr-horizontal-list-renderer>yt-virtual-list'], rowsWide) +
+    /* Vega gives web pages no microphone, so YouTube's voice search can't work */
+    'ytlr-search-voice{display:none !important}' +
+    'ytlr-tv-browse-renderer ytlr-search-text-box{margin-left:0 !important}ytlr-tv-browse-renderer ytlr-search-text-box>ytlr-text-box{width:27.25rem !important}' +
     /* home screen: larger search bar, clock in place of the YouTube logo; app name above the profile */
     'ytlr-tv-browse-renderer ytlr-search-bar{transform-origin:0 50%}' +
     '.tubenest-wide ytlr-tv-browse-renderer ytlr-search-bar{transform:scale(1.15)}' +
     '.tubenest-main ytlr-logo-entity{visibility:hidden}' +
-    '#tubenest-name,#tubenest-clock{position:fixed;z-index:100;color:#fff;font-family:Roboto,Arial,sans-serif;white-space:nowrap;pointer-events:none}' +
+    '#tubenest-name,#tubenest-clock,#tubenest-phone{position:fixed;z-index:100;color:#fff;font-family:Roboto,Arial,sans-serif;white-space:nowrap;pointer-events:none}' +
     '#tubenest-name{top:.6vw;left:2.65vw;display:flex;align-items:center;font-size:1.75vw;font-weight:700}#tubenest-name svg{width:2.4vw;height:2.4vw;margin-right:.7vw}' +
     '#tubenest-clock{top:3vw;text-align:right;font-variant-numeric:tabular-nums}' +
     '#tubenest-clock .h{font-size:2.9vw;line-height:3vw;font-weight:700}#tubenest-clock .h span{font-size:1.4vw;margin-left:.4vw}' +
     '#tubenest-clock .d{font-size:1.4vw;line-height:1.6vw;color:#d6d6de}' +
+    /* beside the clock: the phone page's QR code and address */
+    '#tubenest-phone{top:2.75vw;display:flex;align-items:center;font-size:1.4vw;line-height:2vw;color:#d6d6de}' +
+    '#tubenest-phone svg{width:5.4vw;height:5.4vw;margin-right:.8vw;border-radius:.4vw;background:#fff}#tubenest-phone b{color:#fff;font-weight:700}' +
     '#tubenest-panel{position:fixed;top:0;right:0;bottom:0;width:36vw;min-width:360px;z-index:2147483000;background:rgba(15,15,15,.96);' +
     'color:#f1f1f1;font-family:Roboto,Arial,sans-serif;padding:3vw 2.2vw;box-sizing:border-box;display:flex;flex-direction:column}' +
     /* the same panel as part of the settings page */
@@ -287,6 +324,8 @@
     '#tubenest-panel .i.f{background:#f1f1f1;color:#0f0f0f}' +
     '#tubenest-panel .t{flex:1}#tubenest-panel .s{font-size:1.05vw;opacity:.65;margin-top:.15vw}' +
     '#tubenest-panel .v{opacity:.75;margin-left:1vw;white-space:nowrap}' +
+    '#tubenest-panel .c{width:1vw;height:1vw;margin-right:1vw;border-radius:50%}' +
+    '#tubenest-marks{position:absolute;top:0;right:0;bottom:0;left:0}#tubenest-marks div{position:absolute;top:0;bottom:0;min-width:3px}' +
     '#tubenest-toast{position:fixed;top:3vw;left:50%;transform:translateX(-50%);z-index:2147483001;background:rgba(15,15,15,.9);color:#fff;font:500 1.4vw Roboto,Arial,sans-serif;padding:.9vw 1.6vw;border-radius:3vw}';
   function addStyle() {
     /* YouTube's security policy blocks <style> tags; constructed sheets are allowed. */
@@ -317,6 +356,26 @@
     return m ? m[1] : null;
   }
   function openVideo(it) { location.hash = '#/watch?v=' + it.v + (it.list ? '&list=' + it.list : ''); }
+  /* Text typed on the phone page. */
+  window.__tubenestSearch = function (q) { closeAll(); location.hash = '#/search?q=' + encodeURIComponent(q); };
+  /* Playback controls on the phone page. */
+  window.__tubenestState = function () {
+    var id = videoId(), p = id && player(), v = p && p.querySelector('video'), out = 'null';
+    if (v && v.duration > 0 && !adPlaying()) {
+      var live = p.getVideoData && p.getVideoData().isLive, about = navigator.mediaSession && navigator.mediaSession.metadata;
+      out = JSON.stringify({ t: v.currentTime, d: live || !isFinite(v.duration) ? 0 : v.duration, paused: v.paused,
+        title: about && about.title || 'YouTube', next: true });
+    }
+    window.ReactNativeWebView.postMessage('state:' + out);
+  };
+  window.__tubenestControl = function (type, n) {
+    var p = videoId() && player(), v = p && p.querySelector('video');
+    if (!v || adPlaying()) { return; }
+    if (type === 'toggle') { if (v.paused) { p.playVideo(); } else { p.pauseVideo(); } }
+    else if (type === 'seekby') { p.seekTo(Math.max(0, v.currentTime + n), true); }
+    else if (type === 'seekto') { p.seekTo(n, true); }
+    else if (type === 'next') { if (opts.mode !== 'shuffle' || !playRandom()) { p.nextVideo(); } }
+  };
   function playRandom() {
     var cur = videoId(), c = watch.list.filter(function (x) { return x.v !== cur; });
     if (!c.length) { return false; }
@@ -397,6 +456,42 @@
     'ytlr-skip-button-renderer', '.ytlr-skip-ad-button', '[class*="skip-ad"]'];
   var adWasOn = false;
 
+  /* Coloured marks on the player's timeline for the parts that will be skipped. They sit inside
+     YouTube's own bar, so they move, grow and fade with it. */
+  function findTrack(bar) {
+    /* The bar is built differently with and without chapters, and class names are minified. In both,
+       the top layer is the last thin element that is as wide as the whole bar. */
+    var all = bar.querySelectorAll('div'), found = null;
+    for (var i = 0; i < all.length; i++) {
+      var e = all[i];
+      if (e.id !== 'tubenest-marks' && e.offsetHeight > 0 && e.offsetHeight < bar.offsetHeight / 4 &&
+        e.offsetWidth >= bar.offsetWidth - 2 && getComputedStyle(e).position === 'absolute') { found = e; }
+    }
+    return found;
+  }
+  function drawMarks() {
+    var bar = document.querySelector('ytlr-progress-bar');
+    if (!bar || !bar.offsetWidth) { return; }
+    var p = player(), video = p && p.querySelector('video'), d = video ? video.duration : 0;
+    var on = opts.marks && videoId() && videoId() === sbVideo && isFinite(d) && d > 0 && !adPlaying() ? segments.filter(function (s) {
+      return opts[s.category] && COLORS[s.category] && s.segment[0] < d;
+    }) : [];
+    var key = on.length ? [sbVideo, Math.round(d)].concat(on.map(function (s) { return s.category + s.segment; })).join() : '';
+    var el = document.getElementById('tubenest-marks');
+    if (el && el.offsetWidth && bar.contains(el) && el.getAttribute('data-key') === key) { return; }
+    if (el) { el.parentNode.removeChild(el); }
+    var track = key && findTrack(bar);
+    if (!track) { return; }
+    el = document.createElement('div'); el.id = 'tubenest-marks'; el.setAttribute('data-key', key);
+    on.forEach(function (s) {
+      var from = Math.max(0, s.segment[0]) / d * 100, m = node('', '', el);
+      m.style.left = from + '%'; m.style.width = Math.min(100, s.segment[1] / d * 100) - from + '%';
+      m.style.background = COLORS[s.category];
+    });
+    track.appendChild(el);
+  }
+  setInterval(function () { try { drawMarks(); } catch (e) {} }, 400);
+
   setInterval(function () {
     try {
       var id = videoId();
@@ -453,7 +548,7 @@
     var old = document.getElementById('tubenest-panel');
     if (old) { old.parentNode.removeChild(old); }
     var m = stack[stack.length - 1] || preview;
-    if (!m) { return; }
+    if (!m || away) { return; }
     var items = m.items();
     m.f = Math.max(0, Math.min(m.f || 0, items.length - 1));
     var el = node('', '', null); el.id = 'tubenest-panel';
@@ -463,7 +558,9 @@
     if (m.text) { node('p', m.text, el); }
     var box = node('l', '', el), l = node('', '', box);
     items.forEach(function (it, i) {
-      var row = node('i' + (i === m.f && stack.length ? ' f' : ''), '', l), t = node('t', it.t, row);
+      var row = node('i' + (i === m.f && stack.length ? ' f' : ''), '', l);
+      if (it.c) { node('c', '', row).style.background = it.c; }
+      var t = node('t', it.t, row);
       if (it.s) { node('s', it.s, t); }
       if (it.v) { node('v', it.v, row); }
     });
@@ -497,7 +594,7 @@
   function skipMenu() {
     return { title: SKIP_TITLE, items: function () {
       return SKIPS.map(function (s) {
-        return { t: s[1], v: opts[s[0]] ? 'On' : 'Off', go: function () { opts[s[0]] = !opts[s[0]]; save(); draw(); } };
+        return { t: s[1], c: COLORS[s[0]], v: opts[s[0]] ? 'On' : 'Off', go: function () { opts[s[0]] = !opts[s[0]]; save(); draw(); } };
       });
     } };
   }
@@ -507,12 +604,14 @@
       items: function () {
         return [
           { t: 'Version', v: VERSION + ' (build ' + BUILD + ')' },
+          { t: 'YouTube version', v: youtubeVersion },
           { t: 'Made for', v: 'Amazon Fire TV with Vega OS' },
           { t: 'App ID', v: APP_ID },
           { t: 'Project', v: 'github.com/abhaykpatel4/tubenest' },
+          phoneLinkRow(),
           { t: 'Skip times', s: 'Shared by the SponsorBlock community', v: 'sponsor.ajay.app' },
           { t: 'Independent app', s: 'Not made or endorsed by Google, YouTube or Amazon' }
-        ].map(function (i) { i.go = function () {}; return i; });
+        ].map(function (i) { i.go = i.go || function () {}; return i; });
       } };
   }
   function leftMenu() {
@@ -585,38 +684,119 @@
     for (var i = 0; i < f.length; i++) { out = f[i].getAttribute('aria-label') || out; }
     return out;
   }
-  /* YouTube's settings page shows one of our entries: its options are drawn over that part of the page. */
+  /* ---------- YouTube's own options in our panel ---------- */
+  var away = 0, awaySeen = 0; /* one of YouTube's dialogs is open: our panel waits for it */
+  function command(c) {
+    for (var k in window._yttv) {
+      var i = window._yttv[k] && window._yttv[k].instance;
+      if (i && i.resolveCommand) { return i.resolveCommand(c); }
+    }
+    return false;
+  }
+  function dialog(c) { away = Date.now(); awaySeen = 0; draw(); command(c); }
+  function lastFocus() { var f = document.querySelectorAll('.zylon-focus'); return f[f.length - 1] || null; }
+  var paneLeft = 0;
+  function showSingle(g, at) {
+    paneLeft = stack[0].left;
+    single = { group: g, at: at }; preview = null; stack = []; draw();
+    command({ signalAction: { signal: 'SOFT_RELOAD_PAGE' } });
+  }
+  /* Back from one option to the full page: our panel is up at once, and the page behind it catches up. */
+  var returning = 0;
+  function leaveSingle(left) {
+    var g = single.group, m = groupMenu(g), tries = 0;
+    m.left = left; m.f = single.at; m.entry = g.title;
+    single = null; returning = Date.now(); preview = m; open(m);
+    command({ signalAction: { signal: 'SOFT_RELOAD_PAGE' } });
+    var t = setInterval(function () {
+      var f = lastFocus(), on = f && f.closest('ytlr-tab-renderer') ? f.textContent : '';
+      if (on === g.title || ++tries > 60) { clearInterval(t); returning = 0; return; }
+      if (on) {
+        ['keydown', 'keyup'].forEach(function (type) {
+          document.body.dispatchEvent(new KeyboardEvent(type, { key: 'ArrowDown', keyCode: 40, which: 40, bubbles: true, cancelable: true }));
+        });
+      }
+    }, 80);
+  }
+  function groupMenu(g) {
+    return { title: g.title, items: function () {
+      var list = g.items.map(function (i, at) {
+        var kind = Object.keys(i)[0], v = i[kind], t = textOf(v.title);
+        if (kind === 'settingBooleanRenderer' && typeof v.enabled === 'boolean' && v.enableServiceEndpoint && v.enableServiceEndpoint.setSettingEndpoint) {
+          return { t: t, s: textOf(v.summary), v: v.enabled ? 'On' : 'Off', go: function () {
+            if (command(v.enabled ? v.disableServiceEndpoint : v.enableServiceEndpoint)) { v.enabled = !v.enabled; draw(); }
+          } };
+        }
+        if (kind === 'settingSingleOptionMenuRenderer') {
+          var b = v.button.buttonRenderer; /* "Location: India" */
+          return { t: t, v: textOf(b.text).replace(/^[^:]*:\s*/, ''), go: function () { dialog(b.command); } };
+        }
+        if (kind === 'settingActionRenderer' && v.serviceEndpoint) {
+          return { t: t, s: textOf(v.summary), go: function () { dialog(v.serviceEndpoint); } };
+        }
+        return { t: t, s: textOf(v.summary), v: '\u203a', go: function () { showSingle(g, at); } };
+      });
+      return g === GROUPS.SETTING_CAT_TVHTML5_LINK_PHONE ? list.concat(phoneLinkRow()) : list;
+    } };
+  }
+  function phoneLinkRow() {
+    return { t: 'Phone link', s: 'TubeNest\u2019s phone page. Press OK for a new link; phones with the old one lose access',
+      v: phone ? phone.link : '', go: function () { window.ReactNativeWebView.postMessage('new-link'); toast('New phone link made'); } };
+  }
+
+  /* Our entries on YouTube's settings page: [text of the entry's button, title in the list, menu]. */
+  function ourEntries() {
+    return [[OPEN_SKIP, SKIP_TITLE, skipMenu], [OPEN_MENU, MENU_TITLE, leftMenu], [OPEN_ABOUT, ABOUT_TITLE, aboutMenu]].concat(
+      Object.keys(GROUPS).map(function (k) { var g = GROUPS[k]; return [g.open, g.title, function () { return groupMenu(g); }]; }));
+  }
+  /* The page shows one of our entries: its options are drawn over that part of the page. */
   function settingPane() {
     var all = document.querySelectorAll('ytlr-setting-action-renderer');
     for (var i = 0; i < all.length; i++) {
       var l = all[i].textContent, r = all[i].getBoundingClientRect();
-      var title = l.indexOf(OPEN_SKIP) >= 0 ? SKIP_TITLE : l.indexOf(OPEN_MENU) >= 0 ? MENU_TITLE :
-        l.indexOf(OPEN_ABOUT) >= 0 ? ABOUT_TITLE : '';
-      if (title && r.width) { return { title: title, left: Math.round(r.left) }; }
+      var e = r.width && ourEntries().filter(function (x) { return l.indexOf(x[0]) >= 0; })[0];
+      if (e) { return { title: e[1], menu: e[2], left: Math.round(r.left) }; }
     }
     return null;
   }
   function syncPreview() {
+    if (away) {
+      var f = lastFocus(), inDialog = !!f && !!f.closest('yt-unified-overlay-stage');
+      if (inDialog && !awaySeen) { awaySeen = Date.now(); }
+      /* Some dialogs take YouTube several seconds, with an empty page meanwhile. */
+      var waited = Date.now() - away;
+      if (inDialog || (!awaySeen && (waited < 2500 || (waited < 20000 && !settingPane())))) { return; }
+      away = 0; draw();
+    }
+    if (returning && Date.now() - returning < 6000) { return; }
     var pane = settingPane();
     if (stack.length) {
       if (stack[0].left && !pane) { preview = null; closeAll(); }
       return;
     }
     if (pane ? preview && preview.entry === pane.title && preview.left === pane.left : !preview) { return; }
-    preview = pane && (pane.title === SKIP_TITLE ? skipMenu() : pane.title === MENU_TITLE ? leftMenu() : aboutMenu());
+    preview = pane && pane.menu();
     if (preview) { preview.left = pane.left; preview.entry = pane.title; }
     draw();
   }
   setInterval(function () { try { syncPreview(); } catch (e) {} }, 100);
   /* Is the highlight on our entry in the settings list, or on its button? */
   function onOurSetting() {
-    var f = document.querySelectorAll('.zylon-focus'), l = f.length ? f[f.length - 1].textContent || '' : '';
-    return !!preview && (l === preview.entry || [OPEN_SKIP, OPEN_MENU, OPEN_ABOUT].some(function (x) { return l.indexOf(x) === 0; }));
+    var f = lastFocus(), l = f ? f.textContent || '' : '';
+    return !!preview && (l === preview.entry || ourEntries().some(function (x) { return l.indexOf(x[0]) === 0; }));
   }
   var swallowUp = {};
   function onKey(e) {
     var k = e.keyCode, down = e.type === 'keydown';
-    if (!down) { if (swallowUp[k] || stack.length) { swallowUp[k] = false; stop(e); } return; }
+    if (!down) { if (returning && !e.isTrusted) { return; } if (swallowUp[k] || (stack.length && !away)) { swallowUp[k] = false; stop(e); } return; }
+    if (returning && !e.isTrusted) { return; } /* our own steps to the entry, see leaveSingle() */
+    /* YouTube's "Clear history?" and "Reset app?" start on the confirming button, so an OK pressed
+       before the question could be read doesn't count. */
+    if (away) { if (k === 13 && (!awaySeen || Date.now() - awaySeen < 700)) { stop(e); swallowUp[k] = true; } return; }
+    if (single && (k === 27 || k === 8 || k === 37)) {
+      var at = lastFocus(), tab = at && at.closest('ytlr-tab-renderer');
+      if (tab) { stop(e); swallowUp[k] = true; leaveSingle(paneLeft); return; }
+    }
     if (stack.length) {
       stop(e); swallowUp[k] = true;
       var m = stack[stack.length - 1], n = m.items().length;
@@ -645,6 +825,17 @@
     if (menu) { stop(e); swallowUp[k] = true; open(menu); }
   }
   function stop(e) { e.preventDefault(); e.stopImmediatePropagation(); }
+  /* The hidden mic button can still get the highlight: move on to what is behind it. */
+  function passMic(k) {
+    if (!document.querySelector('ytlr-search-voice-mic-button.zylon-focus, ytlr-search-voice.zylon-focus')) { return; }
+    var left = k === 37, o = { key: left ? 'ArrowLeft' : 'ArrowRight', keyCode: left ? 37 : 39, which: left ? 37 : 39, bubbles: true, cancelable: true };
+    var to = document.activeElement || document.body;
+    to.dispatchEvent(new KeyboardEvent('keydown', o)); to.dispatchEvent(new KeyboardEvent('keyup', o));
+  }
+  window.addEventListener('keydown', function (e) {
+    var k = e.keyCode;
+    if (e.isTrusted && k >= 37 && k <= 40) { setTimeout(function () { passMic(k); }, 60); }
+  }, true);
   window.addEventListener('keydown', onKey, true);
   window.addEventListener('keyup', onKey, true);
 
@@ -671,6 +862,19 @@
   function seen(q) {
     return Array.prototype.filter.call(document.querySelectorAll(q), function (e) { return e.getBoundingClientRect().width; })[0] || null;
   }
+  /* The app sends the phone page's address and its QR code (rows of 0 and 1, joined). */
+  var phone = null, askedLink = 0;
+  window.__tubenestLink = function (link, bits) {
+    if (phone) { phone.el.parentNode.removeChild(phone.el); phone = null; }
+    if (!link || !document.body) { return; }
+    var n = Math.sqrt(bits.length), d = '', el = node('', '', document.body);
+    for (var i = 0; i < bits.length; i++) { if (bits[i] === '1') { d += 'M' + (i % n) + ' ' + Math.floor(i / n) + 'h1v1h-1z'; } }
+    el.id = 'tubenest-phone'; el.style.display = 'none';
+    svg('path', { d: d, fill: '#000', 'shape-rendering': 'crispEdges' }, svg('svg', { viewBox: '-2 -2 ' + (n + 4) + ' ' + (n + 4) }, el));
+    var t = node('', '', el); node('', 'Control from your phone', t); node('', link.replace('http://', ''), t, 'b');
+    phone = { el: el, text: t, link: link.replace('http://', '') };
+    if (stack.length) { draw(); }
+  };
   function drawHead() {
     if (!head) {
       if (!document.body) { return; }
@@ -691,26 +895,36 @@
     document.body.classList.toggle('tubenest-main', main);
     var on = main && +getComputedStyle(logo).opacity > 0.5;
     head.clock.style.display = on ? '' : 'none';
+    if (phone) { phone.el.style.display = on ? '' : 'none'; }
     if (!on) { return; }
     var d = new Date(), bar = seen('ytlr-tv-browse-renderer ytlr-search-bar');
     text(head.time, (d.getHours() % 12 || 12) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()));
     text(head.half, d.getHours() < 12 ? 'AM' : 'PM');
     text(head.date, DAYS[d.getDay()] + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear());
     head.clock.style.right = innerWidth - at.right + 'px';
+    if (!phone && window.ReactNativeWebView && Date.now() - askedLink > 3000) {
+      askedLink = Date.now(); window.ReactNativeWebView.postMessage('need-link');
+    }
+    if (phone) {
+      /* With the left menu open there is only room for the QR code, or for nothing. */
+      var left = head.clock.getBoundingClientRect().left, box = seen('ytlr-search-bar') || seen('ytlr-search-text-box');
+      var room = left - (box ? box.getBoundingClientRect().right : 0) - innerWidth * 0.028;
+      phone.text.style.display = '';
+      if (phone.el.offsetWidth > room) { phone.text.style.display = 'none'; }
+      if (phone.el.offsetWidth > room) { phone.el.style.display = 'none'; }
+      phone.el.style.right = innerWidth - left + innerWidth * 0.018 + 'px';
+    }
     /* With the left menu open the row is shorter, so the search bar keeps its own size. */
     document.body.classList.toggle('tubenest-wide', !!bar && bar.getBoundingClientRect().left < innerWidth * 0.15);
   }
   setInterval(function () { try { drawHead(); } catch (e) {} }, 250);
 
   /* ---------- tell the app which screen is showing ---------- */
-  var lastRoute = null, ready = false;
+  var lastRoute = null;
   setInterval(function () {
     var signin = !!document.querySelector('ytlr-welcome, ytlr-url-sign-in-renderer, ytlr-qr-code-renderer, ytlr-sign-in-renderer, ytlr-account-selector');
     var r = String(location.hash || '') + (signin ? '|signin' : '');
     if (stack.length && !videoId() && !/settings/i.test(r) && r !== lastRoute) { closeAll(); }
     if (r !== lastRoute && window.ReactNativeWebView) { lastRoute = r; window.ReactNativeWebView.postMessage('route:' + r); }
-    if (!ready && window.ReactNativeWebView && document.querySelector('ytlr-search-bar')) {
-      ready = true; window.ReactNativeWebView.postMessage('home-ready');
-    }
   }, 700);
 })();

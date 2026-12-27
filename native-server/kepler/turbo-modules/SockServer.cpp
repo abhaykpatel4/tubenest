@@ -1,8 +1,19 @@
 // Tiny HTTP server that runs inside the Fire Stick app:
-//   GET  /                     upload & manage page (HTML given by the app)
 //   GET  /api/list             {"ip","free","total","files":[{name,size,mtime}]}
 //   POST /api/upload?name=X    raw request body is the file
 //   POST /api/delete?name=X    delete a stored video
+//   GET  /<code>               the page; every other device needs this code (k=<code>) for all of the API
+//   POST /api/send?type=T&v=X  something for the app to do: typing, search, toggle, seekby, seekto, next
+//   GET  /api/state            what is playing
+//   POST /api/live?name&size   play a video that stays on the phone; the page then loops over
+//   GET  /api/pull?id          ...which piece the player needs, and
+//   POST /api/push?id&n        ...sending that piece
+// Only for the app itself:
+//   GET  /api/events?after=N   waits up to 20 s for something newer than N
+//   POST /api/state?s=JSON     tells what is playing
+//   POST /api/live?size=0      the phone's video was closed
+//   GET|POST /api/link         the code; POST makes a new one
+//   GET  /live/<id>            the phone's video, for the player
 //   GET  /v/<name>             stream a video (supports Range for seeking)
 #include "SockServer.h"
 
@@ -21,6 +32,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -123,12 +135,76 @@ const char* reason(int code) {
     case 204: return "No Content";
     case 206: return "Partial Content";
     case 400: return "Bad Request";
+    case 403: return "Forbidden";
+    case 410: return "Gone";
     case 404: return "Not Found";
     case 413: return "Payload Too Large";
     case 416: return "Range Not Satisfiable";
     case 507: return "Insufficient Storage";
     default: return "Error";
   }
+}
+
+// The request comes from the stick itself (through 127.0.0.1 or its own network address).
+bool fromThisDevice(int fd) {
+  sockaddr_in peer{}, own{};
+  socklen_t n = sizeof(peer), m = sizeof(own);
+  if (getpeername(fd, reinterpret_cast<sockaddr*>(&peer), &n) != 0) return false;
+  if ((ntohl(peer.sin_addr.s_addr) >> 24) == 127) return true;
+  return getsockname(fd, reinterpret_cast<sockaddr*>(&own), &m) == 0 && peer.sin_addr.s_addr == own.sin_addr.s_addr;
+}
+
+std::string randomCode(size_t length) {
+  static const char kLetters[] = "abcdefghjkmnpqrstuvwxyz23456789";  // none that look alike
+  const size_t n = sizeof(kLetters) - 1;
+  std::string out;
+  int f = open("/dev/urandom", O_RDONLY);
+  unsigned char b;
+  while (f >= 0 && out.size() < length && read(f, &b, 1) == 1) {
+    if (b < 256 / n * n) out += kLetters[b % n];
+  }
+  if (f >= 0) close(f);
+  return out.size() == length ? out : "";
+}
+
+const long long kPiece = 1024 * 1024;  // same as PIECE in the phone page
+
+struct Range {
+  long long start = 0, end = -1;
+  bool partial = false, valid = true;
+};
+
+Range parseRange(const std::map<std::string, std::string>& headers, long long size) {
+  Range out;
+  out.end = size - 1;
+  auto r = headers.find("range");
+  if (r == headers.end() || r->second.rfind("bytes=", 0) != 0 || size <= 0) return out;
+  std::string spec = r->second.substr(6);
+  size_t dash = spec.find('-');
+  std::string a = spec.substr(0, dash), b = dash == std::string::npos ? "" : spec.substr(dash + 1);
+  if (!a.empty()) {
+    out.start = std::atoll(a.c_str());
+    if (!b.empty()) out.end = std::min(size - 1, std::atoll(b.c_str()));
+  } else if (!b.empty()) {
+    out.start = std::max(0LL, size - std::atoll(b.c_str()));
+  }
+  out.valid = out.start >= 0 && out.start <= out.end && out.start < size;
+  out.partial = true;
+  return out;
+}
+
+std::string fileHeader(const Range& r, long long size, const std::string& type) {
+  if (!r.valid) {
+    return std::string("HTTP/1.1 416 Range Not Satisfiable\r\n") + kCors + "Content-Range: bytes */" + std::to_string(size) +
+           "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+  }
+  std::string h = std::string("HTTP/1.1 ") + (r.partial ? "206 Partial Content" : "200 OK") + "\r\n" + kCors +
+                  "Content-Type: " + type + "\r\nAccept-Ranges: bytes\r\nContent-Length: " +
+                  std::to_string(size > 0 ? r.end - r.start + 1 : 0) + "\r\nConnection: close\r\n";
+  if (r.partial) {
+    h += "Content-Range: bytes " + std::to_string(r.start) + "-" + std::to_string(r.end) + "/" + std::to_string(size) + "\r\n";
+  }
+  return h + "\r\n";
 }
 
 bool makeDirs(const std::string& path) {
@@ -158,7 +234,7 @@ SockServer::SockServer() {}
 SockServer::~SockServer() noexcept {}
 
 double SockServer::getMajorVersion() { return 1; }
-double SockServer::getMinorVersion() { return 1; }
+double SockServer::getMinorVersion() { return 3; }
 double SockServer::getPatchVersion() { return 0; }
 
 void SockServer::setStatus(const std::string& s) {
@@ -211,12 +287,17 @@ static int countFiles(const std::string& dir) {
 // Pick the storage folder. HOME is not always set (e.g. the first launch
 // right after an install), so prefer whichever candidate already holds
 // videos; otherwise use the first writable one.
-std::string SockServer::pickStorageDir() {
+static std::vector<std::string> storageDirs() {
   std::vector<std::string> candidates;
   if (const char* h = std::getenv("HOME")) candidates.push_back(std::string(h) + "/videos");
   if (const char* x = std::getenv("XDG_DATA_HOME")) candidates.push_back(std::string(x) + "/videos");
   candidates.push_back("/home/app_user/videos");
   candidates.push_back("/data/videos");
+  return candidates;
+}
+
+std::string SockServer::pickStorageDir() {
+  const std::vector<std::string> candidates = storageDirs();
   for (auto& c : candidates) {
     if (countFiles(c) > 0 && writable(c)) return c;
   }
@@ -242,6 +323,11 @@ std::string SockServer::start(double port, std::string pageHtml) {
   {
     std::lock_guard<std::mutex> lock(mu_);
     dir_ = dir;
+  }
+  loadKey(false);
+  if (key_.empty()) {
+    running_ = false;
+    return "could not make a private link";
   }
 
   int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -303,6 +389,7 @@ bool SockServer::readRequest(int client, Request& req) {
   std::string target = first.substr(s1 + 1, s2 - s1 - 1);
   size_t q = target.find('?');
   req.path = urlDecode(target.substr(0, q));
+  if (req.path.empty() || req.path[0] != '/') return false;
   if (q != std::string::npos) {
     std::string qs = target.substr(q + 1);
     size_t pos = 0;
@@ -339,29 +426,95 @@ void SockServer::sendSimple(int client, int code, const std::string& type, const
   sendStr(client, body);
 }
 
+const char* kLocked =
+    "<!DOCTYPE html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>TubeNest</title>"
+    "<body style='margin:0;padding:40px 24px;background:#0f0f12;color:#f2f2f5;font:18px/1.5 system-ui,sans-serif'>"
+    "<h1>TubeNest</h1><p>This TV has a private link. Scan the QR code on the TV, or type the whole address shown "
+    "there, including the letters after the slash.</p>";
+
+// Reads the code from the stick, or makes one.
+void SockServer::loadKey(bool makeNew) {
+  std::string path = getStorageDir() + "/.phonekey", key;
+  if (!makeNew) {
+    // The code must not change by itself, so look in every folder that may have been in use.
+    std::vector<std::string> dirs = storageDirs();
+    dirs.insert(dirs.begin(), getStorageDir());
+    for (auto& d : dirs) {
+      if (key.size() == 6) break;
+      if (FILE* f = std::fopen((d + "/.phonekey").c_str(), "r")) {
+        char b[32] = {0};
+        key = std::fgets(b, sizeof(b), f) ? b : "";
+        std::fclose(f);
+      }
+    }
+  }
+  if (key.size() != 6) key = randomCode(6);
+  if (key.size() == 6) {
+    int f = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (f >= 0) {
+      if (write(f, key.data(), key.size()) < 0) setStatus("could not save the private link");
+      close(f);
+    }
+  }
+  std::lock_guard<std::mutex> lock(mu_);
+  key_ = key;
+}
+
+// Wrong codes are answered slowly and one at a time, so they can't be tried out.
+bool SockServer::allowed(int client, const Request& req) {
+  if (fromThisDevice(client)) return true;
+  auto k = req.query.find("k");
+  std::string given = k != req.query.end() ? k->second : req.path.substr(1);
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (!key_.empty() && given == key_) return true;
+  }
+  if (given.empty()) return false;
+  if (++wrongKeys_ < 20) {
+    std::lock_guard<std::mutex> one(wrongKeyMu_);
+    usleep(300000);
+  }
+  --wrongKeys_;
+  return false;
+}
+
 void SockServer::handle(int client) {
   Request req;
   if (!readRequest(client, req)) return;
-  if (req.method == "OPTIONS") {
-    sendSimple(client, 204, "text/plain", "");
-  } else if (req.method == "GET" && (req.path == "/" || req.path == "/index.html")) {
-    std::string page;
-    {
-      std::lock_guard<std::mutex> lock(mu_);
-      page = page_;
-    }
-    sendSimple(client, 200, "text/html; charset=utf-8", page);
-  } else if (req.method == "GET" && req.path == "/api/list") {
-    handleList(client);
-  } else if (req.method == "POST" && req.path == "/api/upload") {
-    handleUpload(client, req);
-  } else if (req.method == "POST" && req.path == "/api/delete") {
-    handleDelete(client, req);
-  } else if ((req.method == "GET" || req.method == "HEAD") && req.path.rfind("/v/", 0) == 0) {
-    handleFile(client, req, req.path.substr(3));
-  } else {
-    sendSimple(client, 404, "text/plain", "not found");
+  const bool get = req.method == "GET", post = req.method == "POST";
+  if (req.method == "OPTIONS") return sendSimple(client, 204, "text/plain", "");
+  if (!allowed(client, req)) return sendSimple(client, 403, "text/html; charset=utf-8", kLocked);
+  const bool local = fromThisDevice(client);
+  const std::string& p = req.path;
+  if (get && p == "/api/list") return handleList(client);
+  if (post && p == "/api/upload") return handleUpload(client, req);
+  if (post && p == "/api/delete") return handleDelete(client, req);
+  if (post && p == "/api/send") return handleSend(client, req);
+  if (p == "/api/state") return handleState(client, req, local);
+  if (post && p == "/api/live") return handleLiveStart(client, req);
+  if (get && p == "/api/pull") return handleLivePull(client, req);
+  if (post && p == "/api/push") return handleLivePush(client, req);
+  if ((get || req.method == "HEAD") && p.rfind("/v/", 0) == 0) return handleFile(client, req, p.substr(3));
+  if (local && get && p == "/api/events") return handleEvents(client, req);
+  if (local && p == "/api/link") return handleLink(client, req);
+  if (local && p.rfind("/live/", 0) == 0) return handleLiveFile(client, req);
+  std::string page;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (get && (p == "/" + key_ || (local && p == "/"))) page = page_;
   }
+  if (page.empty()) return sendSimple(client, 404, "text/plain", "not found");
+  sendSimple(client, 200, "text/html; charset=utf-8", page);
+}
+
+void SockServer::handleLink(int client, Request& req) {
+  if (req.method == "POST") loadKey(true);
+  std::string key;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    key = key_;
+  }
+  sendSimple(client, 200, "application/json", "{\"key\":\"" + key + "\"}");
 }
 
 void SockServer::handleList(int client) {
@@ -472,6 +625,193 @@ void SockServer::handleDelete(int client, Request& req) {
   sendSimple(client, 200, "application/json", "{\"ok\":true}");
 }
 
+void SockServer::pushEvent(const std::string& type, const std::string& value) {
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    events_.emplace_back(++eventSeq_, "{\"type\":\"" + jsonEscape(type) + "\",\"v\":\"" + jsonEscape(value) + "\"}");
+    if (events_.size() > 50) events_.pop_front();
+  }
+  eventCv_.notify_all();
+}
+
+void SockServer::handleSend(int client, Request& req) {
+  static const std::set<std::string> kTypes = {"typing", "search", "toggle", "seekby", "seekto", "next"};
+  const std::string& type = req.query["type"];
+  const std::string& v = req.query["v"];
+  if (!kTypes.count(type) || v.size() > 1000) return sendSimple(client, 400, "text/plain", "bad request");
+  pushEvent(type, v);
+  sendSimple(client, 200, "application/json", "{\"ok\":true}");
+}
+
+void SockServer::handleEvents(int client, Request& req) {
+  long long after = std::atoll(req.query["after"].c_str());
+  std::string list;
+  long long seq;
+  {
+    std::unique_lock<std::mutex> lock(mu_);
+    eventCv_.wait_for(lock, std::chrono::seconds(20), [&]() { return eventSeq_ > after; });
+    seq = eventSeq_;
+    for (auto& e : events_) {
+      if (e.first > after) list += (list.empty() ? "" : ",") + e.second;
+    }
+  }
+  sendSimple(client, 200, "application/json", "{\"seq\":" + std::to_string(seq) + ",\"events\":[" + list + "]}");
+}
+
+void SockServer::handleState(int client, Request& req, bool local) {
+  if (req.method == "POST") {
+    if (!local) return sendSimple(client, 403, "text/plain", "not allowed");
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      state_ = req.query["s"];
+      stateAt_ = Clock::now();
+    }
+    return sendSimple(client, 200, "application/json", "{\"ok\":true}");
+  }
+  // The app only reports while a phone is looking, so tell it now and then.
+  bool ask = false;
+  std::string s = "null";
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    auto now = Clock::now();
+    if (now - askedAt_ > std::chrono::seconds(5)) {
+      askedAt_ = now;
+      ask = true;
+    }
+    if (!state_.empty() && now - stateAt_ < std::chrono::seconds(4)) s = state_;
+  }
+  if (ask) pushEvent("watch", "");
+  sendSimple(client, 200, "application/json", s);
+}
+
+void SockServer::handleLiveStart(int client, Request& req) {
+  long long size = std::atoll(req.query["size"].c_str());
+  std::string name = req.query["name"], id = randomCode(12);
+  if (fromThisDevice(client) && size == 0) {  // the app closed the video
+    {
+      std::lock_guard<std::mutex> lock(liveMu_);
+      liveId_.clear();
+      liveChunks_.clear();
+      liveOrder_.clear();
+    }
+    liveCv_.notify_all();
+    return sendSimple(client, 200, "application/json", "{\"ok\":true}");
+  }
+  if (size <= 0 || name.empty() || name.size() > 500 || id.empty()) return sendSimple(client, 400, "text/plain", "bad request");
+  {
+    std::lock_guard<std::mutex> lock(liveMu_);
+    liveId_ = id;
+    liveName_ = name;
+    liveSize_ = size;
+    liveChunks_.clear();
+    liveOrder_.clear();
+    liveWanted_.clear();
+    liveAsked_.clear();
+  }
+  liveCv_.notify_all();
+  pushEvent("stream", id + "/" + name);
+  sendSimple(client, 200, "application/json", "{\"id\":\"" + id + "\"}");
+}
+
+// Waits for a piece the player needs. 410: something else is playing now.
+void SockServer::handleLivePull(int client, Request& req) {
+  std::string id = req.query["id"];
+  long long n = -1;
+  bool gone;
+  {
+    std::unique_lock<std::mutex> lock(liveMu_);
+    liveCv_.wait_for(lock, std::chrono::seconds(15), [&]() { return liveId_ != id || !liveWanted_.empty(); });
+    gone = liveId_ != id;
+    if (!gone && !liveWanted_.empty()) {
+      n = *liveWanted_.begin();
+      liveWanted_.erase(liveWanted_.begin());
+      liveAsked_[n] = Clock::now();
+    }
+  }
+  if (gone) return sendSimple(client, 410, "text/plain", "gone");
+  sendSimple(client, 200, "application/json", "{\"n\":" + std::to_string(n) + "}");
+}
+
+void SockServer::handleLivePush(int client, Request& req) {
+  std::string id = req.query["id"];
+  long long n = std::atoll(req.query["n"].c_str()), length = std::atoll(req.headers["content-length"].c_str()), expected = 0;
+  if (n < 0 || n > (1LL << 40)) return sendSimple(client, 400, "text/plain", "bad piece");
+  {
+    std::lock_guard<std::mutex> lock(liveMu_);
+    if (liveId_ != id) return sendSimple(client, 410, "text/plain", "gone");
+    expected = std::min(kPiece, liveSize_ - n * kPiece);
+  }
+  if (expected <= 0 || length != expected || req.bodyStart.size() > static_cast<size_t>(length)) {
+    return sendSimple(client, 400, "text/plain", "bad piece");
+  }
+  auto data = std::make_shared<std::string>(std::move(req.bodyStart));
+  size_t got = data->size();
+  data->resize(static_cast<size_t>(length));
+  while (got < data->size()) {
+    ssize_t r = recv(client, &(*data)[got], data->size() - got, 0);
+    if (r < 0 && errno == EINTR) continue;
+    if (r <= 0) return;
+    got += static_cast<size_t>(r);
+  }
+  {
+    std::lock_guard<std::mutex> lock(liveMu_);
+    if (liveId_ == id) {
+      liveAsked_.erase(n);
+      if (!liveChunks_.count(n)) liveOrder_.push_back(n);
+      liveChunks_[n] = data;
+      while (liveOrder_.size() > 16) {
+        liveChunks_.erase(liveOrder_.front());
+        liveOrder_.pop_front();
+      }
+    }
+  }
+  liveCv_.notify_all();
+  sendSimple(client, 200, "application/json", "{\"ok\":true}");
+}
+
+// One piece of the phone's video, asking for it and the next few. Null: the phone is gone.
+std::shared_ptr<std::string> SockServer::liveChunk(const std::string& id, long long index) {
+  const auto giveUp = Clock::now() + std::chrono::seconds(70);
+  std::unique_lock<std::mutex> lock(liveMu_);
+  while (liveId_ == id) {
+    const auto now = Clock::now();
+    bool asked = false;
+    for (long long n = index; n < index + 4 && n * kPiece < liveSize_; n++) {
+      auto a = liveAsked_.find(n);
+      bool waiting = a != liveAsked_.end() && now - a->second < std::chrono::seconds(8);
+      if (!liveChunks_.count(n) && !waiting && liveWanted_.insert(n).second) asked = true;
+    }
+    if (asked) liveCv_.notify_all();
+    auto found = liveChunks_.find(index);
+    if (found != liveChunks_.end()) return found->second;
+    if (now > giveUp) return nullptr;
+    liveCv_.wait_for(lock, std::chrono::seconds(1));
+  }
+  return nullptr;
+}
+
+void SockServer::handleLiveFile(int client, Request& req) {
+  std::string id = req.path.substr(6), name;
+  long long size = 0;
+  {
+    std::lock_guard<std::mutex> lock(liveMu_);
+    if (id == liveId_) {
+      name = liveName_;
+      size = liveSize_;
+    }
+  }
+  if (size <= 0) return sendSimple(client, 404, "text/plain", "not found");
+  Range r = parseRange(req.headers, size);
+  if (!sendStr(client, fileHeader(r, size, contentType(name))) || !r.valid || req.method == "HEAD") return;
+  for (long long at = r.start; at <= r.end;) {
+    auto piece = liveChunk(id, at / kPiece);
+    if (!piece) return;
+    long long from = at % kPiece, n = std::min(static_cast<long long>(piece->size()) - from, r.end - at + 1);
+    if (n <= 0 || !sendAll(client, piece->data() + from, static_cast<size_t>(n))) return;
+    at += n;
+  }
+}
+
 void SockServer::handleFile(int client, Request& req, const std::string& name) {
   if (!safeName(name)) return sendSimple(client, 400, "text/plain", "bad file name");
   std::string path = getStorageDir() + "/" + name;
@@ -480,38 +820,12 @@ void SockServer::handleFile(int client, Request& req, const std::string& name) {
   struct stat st{};
   fstat(f, &st);
   long long size = static_cast<long long>(st.st_size);
-  long long start = 0, end = size - 1;
-  bool partial = false;
-  auto r = req.headers.find("range");
-  if (r != req.headers.end() && r->second.rfind("bytes=", 0) == 0 && size > 0) {
-    std::string spec = r->second.substr(6);
-    size_t dash = spec.find('-');
-    std::string a = spec.substr(0, dash), b = dash == std::string::npos ? "" : spec.substr(dash + 1);
-    if (!a.empty()) {
-      start = std::atoll(a.c_str());
-      if (!b.empty()) end = std::min(size - 1, std::atoll(b.c_str()));
-    } else if (!b.empty()) {
-      start = std::max(0LL, size - std::atoll(b.c_str()));
-    }
-    if (start > end || start >= size) {
-      close(f);
-      std::string h = std::string("HTTP/1.1 416 Range Not Satisfiable\r\n") + kCors +
-                      "Content-Range: bytes */" + std::to_string(size) + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-      sendStr(client, h);
-      return;
-    }
-    partial = true;
-  }
-  long long len = size > 0 ? end - start + 1 : 0;
-  std::string h = std::string("HTTP/1.1 ") + (partial ? "206 Partial Content" : "200 OK") + "\r\n" + kCors +
-                  "Content-Type: " + contentType(name) + "\r\nAccept-Ranges: bytes\r\nContent-Length: " +
-                  std::to_string(len) + "\r\nConnection: close\r\n";
-  if (partial) h += "Content-Range: bytes " + std::to_string(start) + "-" + std::to_string(end) + "/" + std::to_string(size) + "\r\n";
-  h += "\r\n";
-  if (!sendStr(client, h) || req.method == "HEAD") {
+  Range r = parseRange(req.headers, size);
+  if (!sendStr(client, fileHeader(r, size, contentType(name))) || !r.valid || req.method == "HEAD") {
     close(f);
     return;
   }
+  long long start = r.start, len = size > 0 ? r.end - r.start + 1 : 0;
   lseek(f, static_cast<off_t>(start), SEEK_SET);
   std::vector<char> buf(256 * 1024);
   while (len > 0) {

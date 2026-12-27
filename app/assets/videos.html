@@ -14,10 +14,11 @@
   .titles { flex: 1; }
   header h1 { font-size: 52px; margin: 0 0 10px; }
   header .hint { font-size: 24px; color: #a0a0ab; }
-  #mode { display: inline-flex; align-items: center; gap: 14px; margin-top: 18px; padding: 10px 24px 10px 18px;
+  .pill { display: inline-flex; align-items: center; gap: 14px; margin: 18px 14px 0 0; padding: 10px 24px 10px 18px;
     border-radius: 40px; background: #1c1c22; font-size: 26px; outline: 4px solid transparent; }
-  #mode.focus { background: #fff; color: #0f0f12; }
-  #mode svg { width: 38px; height: 38px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .pill.on { outline-color: #e8317a; }
+  .pill.focus { background: #fff; color: #0f0f12; }
+  .pill svg { width: 38px; height: 38px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   #add { display: flex; align-items: center; gap: 28px; background: #1c1c22; border-radius: 22px;
     padding: 20px 28px; border: 2px solid #e8317a; }
   #qr { background: #fff; padding: 10px; border-radius: 10px; line-height: 0; }
@@ -40,6 +41,14 @@
   .title { padding: 14px 18px 4px; font-size: 24px; line-height: 1.3; height: 74px; overflow: hidden; color: #fff;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .meta { padding: 0 18px 16px; font-size: 20px; color: #a0a0ab; }
+  #sheet { position: fixed; inset: 0; background: rgba(0,0,0,.72); display: none; align-items: center; justify-content: center; }
+  #sheet .box { width: 820px; padding: 40px; border-radius: 24px; background: #1c1c22; }
+  #sheet h2 { margin: 0 0 8px; font-size: 34px; line-height: 1.3; max-height: 88px; overflow: hidden; }
+  #sheet p { margin: 0 0 24px; font-size: 24px; line-height: 1.4; color: #a0a0ab; }
+  #sheet .opt { padding: 18px 26px; margin-top: 12px; border-radius: 14px; background: #2a2a32; font-size: 28px; }
+  #sheet .opt.focus { background: #fff; color: #0f0f12; }
+  #sheet .opt.red { color: #ff7a7a; }
+  #sheet .opt.red.focus { background: #d92d3a; color: #fff; }
   #empty { padding: 30px 80px; font-size: 30px; color: #a0a0ab; display: none; line-height: 1.5; }
   #player { position: fixed; inset: 0; width: 100%; height: 100%; background: #000; display: none; }
 </style>
@@ -47,8 +56,8 @@
 <body>
 <header>
   <div class="titles"><h1>My Videos</h1>
-    <div class="hint">OK to play &middot; Back or &#9776; to return to YouTube</div>
-    <div id="mode"></div></div>
+    <div class="hint" id="hint"></div>
+    <div id="mode" class="pill"></div><div id="manage" class="pill"></div></div>
   <div id="add">
     <div id="qr"></div>
     <div><div class="t1">Add videos from your phone or PC &mdash; scan the code or open:</div>
@@ -59,6 +68,7 @@
 <div id="offline" style="display:none;margin:0 80px 14px;padding:16px 24px;border-radius:14px;background:#2a1d10;color:#ffcf8a;font-size:26px">No internet &mdash; YouTube can&rsquo;t load, but your saved videos below still play. Press Back to try YouTube again.</div>
 <div id="grid"></div>
 <div id="empty">No videos yet. Scan the code above with your phone to upload some.</div>
+<div id="sheet"></div>
 <script src="qrcode.js"></script>
 <script>
 (function () {
@@ -99,11 +109,15 @@
     one: ['Repeat one', ARROWS + '<path d="M11 10.5l1.5-1v5"/>'],
     once: ['Play once', '<path d="M4 12h14M13 6l6 6-6 6M21 5v14"/>']
   };
-  var playMode = 'loop', onMode = false, modeEl = document.getElementById('mode');
+  // onTop: which button above the videos has the highlight (0 = none, 1 = play mode, 2 = manage).
+  var playMode = 'loop', onTop = 0, managing = false, modeEl = document.getElementById('mode'), manageEl = document.getElementById('manage');
   function drawMode() {
     var m = MODES[playMode] || MODES.loop;
     modeEl.innerHTML = '<svg viewBox="0 0 24 24">' + m[1] + '</svg>' + m[0];
-    modeEl.className = onMode ? 'focus' : '';
+    modeEl.className = 'pill' + (onTop === 1 ? ' focus' : '');
+    manageEl.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>' + (managing ? 'Done' : 'Manage');
+    manageEl.className = 'pill' + (managing ? ' on' : '') + (onTop === 2 ? ' focus' : '');
+    document.getElementById('hint').textContent = managing ? 'Managing: OK opens the options of a video \u00b7 Back when done' : 'OK to play \u00b7 Back or \u2630 to return to YouTube';
   }
   window.__setMode = function (m) { playMode = m; drawMode(); };
   drawMode();
@@ -127,7 +141,7 @@
     focus = Math.max(0, Math.min(focus, items.length - 1));
     grid.innerHTML = items.map(function (v, i) {
       var t = thumbs[v.name + '.thumb.jpg'] ? '<img src="http://127.0.0.1:' + port + '/v/' + encodeURIComponent(v.name + '.thumb.jpg') + '" onerror="this.remove()">' : '';
-      return '<div class="card' + (i === focus && !onMode ? ' focus' : '') + '"><div class="thumb"><span></span>' + t + '</div>' +
+      return '<div class="card' + (i === focus && !onTop ? ' focus' : '') + '"><div class="thumb"><span></span>' + t + '</div>' +
         '<div class="title">' + esc(v.name.replace(/\.[^.]+$/, '')) + '</div>' +
         '<div class="meta">' + fmt(v.size) + v.extra + '</div></div>';
     }).join('');
@@ -138,23 +152,25 @@
   // The list normally comes from the app (window.__setData); the page's own
   // fetch is only a fallback, because Vega's WebView may block it.
   var gotData = false, fetchErrLogged = false;
-  function apply(d) {
+  function apply(d, key) {
+    if (typeof key !== 'string') { key = ''; }
     gotData = true;
-    var url = d.ip ? 'http://' + d.ip + ':' + port : '';
+    var url = d.ip && key ? 'http://' + d.ip + ':' + port + '/' + key : '';
     if (d.ip && d.ip !== hosts[0]) { hosts = [d.ip, '127.0.0.1']; server = 'http://' + d.ip + ':' + port; }
     linkEl.textContent = url || 'Connect the Fire Stick to Wi-Fi';
     infoEl.textContent = 'Same Wi-Fi as the TV · keep this app open while uploading · ' + fmt(d.free) + ' free';
     drawQr(url);
-    var key = JSON.stringify(d.files.map(function (f) { return f.name + f.size; }));
-    if (key !== apply.last && !playing) {
-      apply.last = key;
+    var now = JSON.stringify(d.files.map(function (f) { return f.name + f.size; }));
+    if (now !== apply.last && !playing) {
+      apply.last = now;
       thumbs = {};
       d.files.forEach(function (f) { if (/\.thumb\.jpg$/.test(f.name) && f.size >= 2500) { thumbs[f.name] = 1; } });
       var names = d.files.map(function (f) { return f.name; });
       items = d.files.filter(function (f) { return !/\.(thumb\.jpg|sub\.(srt|vtt)|audio\.mp3)$/i.test(f.name); });
       items.forEach(function (v) {
-        v.extra = (names.indexOf(v.name + '.sub.srt') >= 0 || names.indexOf(v.name + '.sub.vtt') >= 0 ? ' &middot; Subtitles' : '') +
-          (names.indexOf(v.name + '.audio.mp3') >= 0 ? ' &middot; Added audio' : '');
+        function has(ends) { return ends.map(function (e) { return v.name + e; }).filter(function (n) { return names.indexOf(n) >= 0; }); }
+        v.subs = has(['.sub.srt', '.sub.vtt']); v.audio = has(['.audio.mp3']); v.thumb = has(['.thumb.jpg']);
+        v.extra = (v.subs.length ? ' &middot; Subtitles' : '') + (v.audio.length ? ' &middot; Added audio' : '');
       });
       render();
     }
@@ -175,27 +191,72 @@
     if (v) { post('play:' + v.name); }
   }
 
-  window.__libBack = function () { post('exit-library'); };
-  window.__libPlayPause = function () {
-    play();
+  // Options of one video, and the question before anything is removed.
+  var sheet = null, sheetEl = document.getElementById('sheet');
+  function openSheet(s) { sheet = s; if (s) { s.f = 0; } drawSheet(); }
+  function drawSheet() {
+    sheetEl.style.display = sheet ? 'flex' : 'none';
+    sheetEl.innerHTML = sheet ? '<div class="box"><h2>' + esc(sheet.title) + '</h2><p>' + esc(sheet.text || '') + '</p>' +
+      sheet.items.map(function (i, n) { return '<div class="opt' + (i.red ? ' red' : '') + (n === sheet.f ? ' focus' : '') + '">' + esc(i.t) + '</div>'; }).join('') + '</div>' : '';
+  }
+  function ask(back, question, text, yes, files) {
+    openSheet({ title: question, text: text, back: back, items: [
+      { t: 'Cancel', go: function () { openSheet(back); } },
+      { t: yes, red: 1, go: function () { openSheet(null); post('remove:' + JSON.stringify(files)); } }
+    ] });
+  }
+  function options(v) {
+    var name = v.name.replace(/\.[^.]+$/, ''), s = { title: name, text: fmt(v.size), items: [{ t: 'Play', go: function () { openSheet(null); play(); } }] };
+    if (v.subs.length) { s.items.push({ t: 'Remove subtitles', go: function () { ask(s, 'Remove the subtitles?', name, 'Remove subtitles', v.subs); } }); }
+    if (v.audio.length) { s.items.push({ t: 'Remove added audio', go: function () { ask(s, 'Remove the added audio?', name + ' will play with its own sound again.', 'Remove audio', v.audio); } }); }
+    s.items.push({ t: 'Delete video', red: 1, go: function () {
+      ask(s, 'Delete this video?', name + ' (' + fmt(v.size) + ') will be deleted from the Fire Stick. This can\u2019t be undone.', 'Delete video', [v.name].concat(v.subs, v.audio, v.thumb));
+    } });
+    openSheet(s);
+  }
+  window.__removeFailed = function () {
+    openSheet({ title: 'That didn\u2019t work', text: 'The file could not be removed. Please try again.', items: [{ t: 'OK', go: function () { openSheet(null); } }] });
   };
+
+  window.__libBack = function () {
+    if (sheet) { openSheet(sheet.back || null); }
+    else if (managing) { managing = false; drawMode(); }
+    else { post('exit-library'); }
+  };
+  window.__libPlayPause = function () { if (!sheet) { play(); } };
 
   document.addEventListener('keydown', function (e) {
     var k = e.key;
     var cols = 4;
-    if (onMode) {
-      if (k === 'Enter') { if (!e.repeat) { post('cycle-mode'); } }
-      else if (k === 'ArrowDown') { onMode = false; drawMode(); render(); }
+    if (sheet) {
+      if (k === 'ArrowDown') { sheet.f = Math.min(sheet.f + 1, sheet.items.length - 1); drawSheet(); }
+      else if (k === 'ArrowUp') { sheet.f = Math.max(sheet.f - 1, 0); drawSheet(); }
+      else if (k === 'Enter') { if (!e.repeat) { sheet.items[sheet.f].go(); } }
       else if (k.indexOf('Arrow') !== 0) { return; }
       e.preventDefault();
       return;
     }
-    if (k === 'ArrowUp' && focus < cols) { onMode = true; drawMode(); render(); e.preventDefault(); return; }
+    if (onTop) {
+      if (k === 'Enter') {
+        if (e.repeat) { /* the button is being held */ }
+        else if (onTop === 1) { post('cycle-mode'); }
+        else { managing = !managing; if (managing && items.length) { onTop = 0; } drawMode(); render(); }
+      }
+      else if (k === 'ArrowRight' || k === 'ArrowLeft') { onTop = k === 'ArrowRight' ? 2 : 1; drawMode(); }
+      else if (k === 'ArrowDown') { if (items.length) { onTop = 0; drawMode(); render(); } }
+      else if (k.indexOf('Arrow') !== 0) { return; }
+      e.preventDefault();
+      return;
+    }
+    if (k === 'ArrowUp' && focus < cols) { onTop = managing ? 2 : 1; drawMode(); render(); e.preventDefault(); return; }
     if (k === 'ArrowRight') { focus++; }
     else if (k === 'ArrowLeft') { focus--; }
     else if (k === 'ArrowDown') { focus += cols; }
     else if (k === 'ArrowUp') { focus -= cols; }
-    else if (k === 'Enter') { play(); e.preventDefault(); return; }
+    else if (k === 'Enter') {
+      if (!managing) { play(); } else if (!e.repeat && items[focus]) { options(items[focus]); }
+      e.preventDefault(); return;
+    }
     else { return; }
     e.preventDefault();
     render();

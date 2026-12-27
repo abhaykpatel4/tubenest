@@ -112,11 +112,16 @@ Don't keep both open: they use the same port for uploads.
 ## 7. Using it
 
 - **YouTube** works as usual, with ads skipped and SponsorBlock segments jumped over.
-- **Add your own videos:** for the first 15 seconds the YouTube home screen shows a link such as
-  `http://192.168.1.50:8080`. Open it on a phone or PC on the same Wi-Fi (or press **☰** on the remote
+- **Search from your phone:** scan the QR code beside the clock (same Wi-Fi), then type, or speak with the
+  mic on your phone's keyboard. The first result is highlighted on the TV; press **OK** to play it.
+  The page also has playback controls, and *Play on the TV* for a video on the phone, which saves nothing.
+- **Private link:** only phones with the link can use the page. For a new one, open *Settings → Link TV & phone → Phone link* and press **OK**.
+- **Add your own videos:** beside the clock, the YouTube home screen shows a QR code and an address such as
+  `http://192.168.1.50:8080/abc234`. Open it on a phone or PC on the same Wi-Fi (or press **☰** on the remote
   and scan the QR code). Upload videos there; thumbnails are made automatically while that page is open.
 - **Watch them:** press **☰** → *My Videos* → pick a video → **OK**.
-- **Subtitles or different audio (optional):** on the upload page, open *Optional: subtitles or different audio*,
+- **Delete videos on the TV:** in *My Videos* press **▲**, go to *Manage* and press **OK**, then pick a video.
+- **Subtitles or different audio (optional):** on the phone page, open *Optional: subtitles or different audio*,
   choose an `.srt` / `.vtt` and/or `.mp3`, then choose the video. For a video that is already on the stick, use
   *Add subtitles* / *Add audio* under its name. During playback **☰** turns the subtitles on and off.
   **OK** = play/pause, **◀ / ▶** = 10 s, **▼** = next video, **Back** = close.

@@ -18,11 +18,30 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
   .drop { display:block; border:2px dashed var(--line); border-radius:16px; padding:30px 18px;
           text-align:center; background:var(--card); cursor:pointer; }
   .drop.over { border-color:var(--accent); }
-  .drop b { display:block; font-size:20px; margin-bottom:6px; }
+  .drop > b { display:block; font-size:20px; margin-bottom:2px; }
+  .drop .sub { display:block; margin:14px 0 0; font-size:14px; } .drop .s { color:var(--text); font-weight:600; }
+  .two { display:flex; flex-wrap:wrap; gap:10px; justify-content:center; }
+  .btn.alt { background:var(--line); }
+  .now { background:var(--card); border-radius:16px; padding:18px; margin:14px 0 22px; }
+  .now .t { font-weight:600; overflow-wrap:anywhere; }
+  .now input { width:100%; margin:16px 0 2px; accent-color:var(--accent); height:24px; }
+  .now .times { display:flex; justify-content:space-between; color:var(--dim); font-size:13px; font-variant-numeric:tabular-nums; }
+  .now .keys { display:flex; gap:10px; margin-top:12px; }
+  .now .keys button { flex:1; min-width:0; height:52px; border:0; border-radius:14px; background:var(--line); color:var(--text); font-size:16px; font-weight:600; }
+  .now .keys #pp { background:linear-gradient(90deg,var(--accent),var(--accent2)); color:#fff; }
+  .now .keys svg { width:22px; height:22px; fill:#fff; vertical-align:middle; }
+  [hidden] { display:none !important; }
   .btn { display:inline-block; margin-top:14px; padding:12px 22px; border-radius:999px; border:0;
          color:#fff; font-weight:600; font-size:16px;
          background:linear-gradient(90deg,var(--accent),var(--accent2)); }
   input[type=file] { display:none; }
+  .find { background:var(--card); border-radius:16px; padding:18px; margin:14px 0 22px; }
+  .find form { display:flex; gap:10px; }
+  .find input { flex:1; min-width:0; padding:12px 16px; border-radius:999px; border:1px solid var(--line);
+                background:var(--bg); color:var(--text); font-size:16px; }
+  .find input:focus { outline:2px solid var(--accent); }
+  .find .btn { margin-top:0; }
+  .find p { margin:10px 2px 0; color:var(--dim); font-size:14px; }
   .space { margin:16px 2px 6px; color:var(--dim); font-size:14px; }
   .meter { height:8px; border-radius:8px; background:var(--line); overflow:hidden; }
   .meter i { display:block; height:100%; background:linear-gradient(90deg,var(--accent),var(--accent2)); }
@@ -52,20 +71,39 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
 <body>
 <div class="wrap">
   <h1>TubeNest</h1>
-  <p class="sub">Upload videos here &mdash; watch them on the TV under <b>My Videos</b> (press &#9776; in the app).</p>
+  <div class="find">
+    <form id="find">
+      <input id="q" type="search" enterkeyhint="search" autocomplete="off" maxlength="200" placeholder="Search YouTube on the TV" aria-label="Search YouTube on the TV">
+      <button class="btn">Search</button>
+    </form>
+    <p id="findmsg">Type here, or tap the mic on your phone&rsquo;s keyboard and speak.</p>
+  </div>
+  <div class="now" id="now" hidden>
+    <div class="t" id="nowt"></div>
+    <input type="range" id="seek" min="0" max="1" step="1" value="0" aria-label="Position">
+    <div class="times"><span id="cur"></span><span id="dur"></span></div>
+    <div class="keys">
+      <button data-do="seekby" data-v="-10" aria-label="Back 10 seconds">&minus;10 s</button>
+      <button data-do="toggle" id="pp" aria-label="Play or pause"></button>
+      <button data-do="seekby" data-v="10" aria-label="Forward 10 seconds">+10 s</button>
+      <button data-do="next" id="nx">Next</button>
+    </div>
+  </div>
 
-  <label class="drop" id="drop">
-    <b>Choose videos to upload</b>
-    <span class="sub">or drag &amp; drop them here &middot; MP4 (H.264) plays best</span><br>
-    <span class="btn">Select files</span>
-    <input type="file" id="file" accept="video/*,audio/*,.mkv,.mp4,.webm,.mov,.m4v" multiple>
-  </label>
+  <div class="drop" id="drop">
+    <b>Videos from this device</b>
+    <div class="two">
+      <label class="btn">Play on the TV<input type="file" id="cast" accept="video/*,.mkv,.mp4,.webm,.mov,.m4v"></label>
+      <label class="btn alt">Save to the stick<input type="file" id="file" accept="video/*,audio/*,.mkv,.mp4,.webm,.mov,.m4v" multiple></label>
+    </div>
+    <span class="sub" id="castmsg"><b class="s">Play on the TV</b> saves nothing; keep this page open and the screen on. <b class="s">Saved</b> videos are under My Videos (&#9776; on the remote). MP4 (H.264) plays best.</span>
+  </div>
 
   <details id="extras">
     <summary>Optional: subtitles or different audio</summary>
     <div class="opt"><b>Subtitles</b><input type="file" id="sub" accept=".srt,.vtt"></div>
     <div class="opt"><b>Audio (MP3)</b><input type="file" id="aud" accept=".mp3,audio/mpeg"></div>
-    <div id="exnote">Choose these first, then the video. They are added to that one video; the MP3 plays instead of its own sound.</div>
+    <div id="exnote">Choose these first, then <i>Save to the stick</i>. They are added to that one video; the MP3 plays instead of its own sound.</div>
   </details>
   <input type="file" id="later">
 
@@ -82,6 +120,7 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
 </div>
 <script>
 (function () {
+  var K = 'k=' + encodeURIComponent(location.pathname.slice(1)); // the private code; the TV wants it every time
   var fileInput = document.getElementById('file');
   var drop = document.getElementById('drop');
   var queueEl = document.getElementById('queue');
@@ -99,7 +138,7 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
   // Optional files are stored next to the video as <video>.sub.srt / .sub.vtt / .audio.mp3
   var COMPANION = /\\.(thumb\\.jpg|sub\\.(srt|vtt)|audio\\.mp3)$/i;
   var SUBS = ['.sub.srt', '.sub.vtt'], AUDIO = ['.audio.mp3'];
-  function remove(name) { return fetch('/api/delete?name=' + encodeURIComponent(name), {method: 'POST'}).catch(function () {}); }
+  function remove(name) { return fetch('/api/delete?' + K + '&name=' + encodeURIComponent(name), {method: 'POST'}).catch(function () {}); }
   function removeAll(video, ends) { return Promise.all(ends.map(function (e) { return remove(video + e); })); }
   function extraButtons(name, have) {
     function one(kind, ends, label) {
@@ -129,8 +168,92 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
     });
   }
 
+  function tell(type, v) {
+    return fetch('/api/send?' + K + '&type=' + type + '&v=' + encodeURIComponent(v), {method: 'POST'});
+  }
+
+  // What is playing on the TV, and its controls.
+  var now = document.getElementById('now'), seek = document.getElementById('seek'), pp = document.getElementById('pp');
+  var holding = 0;
+  function clock(t) {
+    t = Math.max(0, Math.floor(t)); var h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = t % 60;
+    return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (x < 10 ? '0' : '') + x;
+  }
+  function look() {
+    if (document.hidden) { return; }
+    fetch('/api/state?' + K, {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (p) {
+      now.hidden = !p;
+      if (!p) { return; }
+      document.getElementById('nowt').textContent = p.title;
+      pp.innerHTML = '<svg viewBox="0 0 24 24"><path d="' + (p.paused ? 'M7 4v16l13-8z' : 'M6 4h4v16H6zM14 4h4v16h-4z') + '"/></svg>';
+      document.getElementById('nx').hidden = !p.next;
+      seek.hidden = !p.d;
+      document.getElementById('dur').textContent = p.d ? clock(p.d) : 'Live';
+      if (Date.now() > holding) {
+        seek.max = Math.max(1, Math.floor(p.d)); seek.value = p.t;
+        document.getElementById('cur').textContent = p.d ? clock(p.t) : '';
+      }
+    }).catch(function () { now.hidden = true; });
+  }
+  setInterval(look, 1000); look();
+  seek.addEventListener('input', function () { holding = Date.now() + 60000; document.getElementById('cur').textContent = clock(+seek.value); });
+  seek.addEventListener('change', function () { holding = Date.now() + 1500; tell('seekto', seek.value); });
+  now.addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (b) { tell(b.getAttribute('data-do'), b.getAttribute('data-v') || '').then(function () { setTimeout(look, 500); }); }
+  });
+
+  // Play a video on the TV without saving it: this page hands over the pieces the TV asks for.
+  var PIECE = 1048576, castId = null, castMsg = document.getElementById('castmsg');
+  function play(file) {
+    fetch('/api/live?' + K + '&size=' + file.size + '&name=' + encodeURIComponent(file.name), {method: 'POST'})
+      .then(function (r) { if (!r.ok) { throw new Error(); } return r.json(); })
+      .then(function (d) {
+        castId = d.id;
+        castMsg.textContent = 'Playing on the TV: ' + file.name + '. Keep this page open and the screen on.';
+        feed(d.id, file); feed(d.id, file);
+      }).catch(function () { castMsg.innerHTML = '<span class="err">Can\\'t reach the TV. Is TubeNest open?</span>'; });
+  }
+  function feed(id, file) {
+    if (castId !== id) { return; }
+    fetch('/api/pull?' + K + '&id=' + id, {cache: 'no-store'}).then(function (r) {
+      if (r.status === 410) { if (castId === id) { castId = null; castMsg.textContent = 'Stopped playing on the TV.'; } return null; }
+      return r.json();
+    }).then(function (d) {
+      if (!d) { return; }
+      if (d.n < 0) { feed(id, file); return; }
+      return file.slice(d.n * PIECE, (d.n + 1) * PIECE).arrayBuffer().then(function (b) {
+        return fetch('/api/push?' + K + '&id=' + id + '&n=' + d.n, {method: 'POST', body: b});
+      }).then(function () { feed(id, file); });
+    }).catch(function () { setTimeout(function () { feed(id, file); }, 1000); });
+  }
+  document.getElementById('cast').addEventListener('change', function () { if (this.files[0]) { play(this.files[0]); } this.value = ''; });
+
+  // Search box: the TV follows while typing, and opens the search when it is sent.
+  var q = document.getElementById('q'), msg = document.getElementById('findmsg');
+  var typing = null, sent = '', turn = Promise.resolve();
+  function find(done) {
+    clearTimeout(typing);
+    var text = q.value.trim();
+    if (!text || (!done && (text.length < 2 || text === sent))) { return; }
+    sent = text;
+    // One after another, so an older text never overtakes a newer one.
+    turn = turn.then(function () {
+      if (!done && text !== sent) { return; }
+      return tell(done ? 'search' : 'typing', text).then(function (r) {
+        if (!r.ok) { throw new Error(); }
+        if (done) { msg.textContent = 'Sent to the TV: ' + text; }
+      });
+    }).catch(function () { msg.innerHTML = '<span class="err">Can\\'t reach the TV. Is TubeNest open?</span>'; });
+  }
+  q.addEventListener('input', function () { clearTimeout(typing); typing = setTimeout(function () { find(false); }, 500); });
+  document.getElementById('find').addEventListener('submit', function (e) { e.preventDefault(); q.blur(); find(true); });
+
   function refresh() {
-    fetch('/api/list', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (d) {
+    fetch('/api/list?' + K, {cache: 'no-store'}).then(function (r) {
+      if (r.status === 403) { document.body.innerHTML = '<div class="wrap"><h1>TubeNest</h1><p>This link has been replaced. Scan the QR code on the TV again.</p></div>'; }
+      return r.json();
+    }).then(function (d) {
       var used = d.total - d.free;
       document.getElementById('space').textContent = fmt(d.free) + ' free of ' + fmt(d.total);
       document.getElementById('meter').style.width = (d.total ? (used / d.total * 100) : 0) + '%';
@@ -139,7 +262,7 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
         have[f.name] = 1;
         if (!/\.thumb\.jpg$/.test(f.name)) return;
         if (f.size < 2500) {   // an all-black frame from an older version: remake it
-          fetch('/api/delete?name=' + encodeURIComponent(f.name), {method: 'POST'});
+          fetch('/api/delete?' + K + '&name=' + encodeURIComponent(f.name), {method: 'POST'});
           return;
         }
         thumbs[f.name] = 1;
@@ -148,10 +271,10 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
       if (!vids.length) { listEl.innerHTML = '<div class="empty">No videos yet.</div>'; return; }
       listEl.innerHTML = vids.map(function (f) {
         var t = f.name + '.thumb.jpg';
-        return '<div class="row">' + (thumbs[t] ? '<img src="/v/' + encodeURIComponent(t) + '">' : '<div class="noimg"></div>') +
+        return '<div class="row">' + (thumbs[t] ? '<img src="/v/' + encodeURIComponent(t) + '?' + K + '">' : '<div class="noimg"></div>') +
           '<div class="name">' + esc(f.name) +
           '<div class="meta">' + fmt(f.size) + ' &middot; ' + new Date(f.mtime * 1000).toLocaleString() + '</div>' + extraButtons(f.name, have) + '</div>' +
-          '<a href="/v/' + encodeURIComponent(f.name) + '" target="_blank"><button>Play</button></a>' +
+          '<a href="/v/' + encodeURIComponent(f.name) + '?' + K + '" target="_blank"><button>Play</button></a>' +
           '<button class="del" data-name="' + esc(f.name) + '">Delete</button></div>';
       }).join('');
       makeThumbs(vids.filter(function (f) { return !thumbs[f.name + '.thumb.jpg']; }));
@@ -182,7 +305,7 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
     if (!b) return;
     var name = b.getAttribute('data-name');
     if (!confirm('Delete "' + name + '" from the Fire Stick?')) return;
-    fetch('/api/delete?name=' + encodeURIComponent(name), {method: 'POST'})
+    fetch('/api/delete?' + K + '&name=' + encodeURIComponent(name), {method: 'POST'})
       .then(function () { return removeAll(name, ['.thumb.jpg'].concat(SUBS, AUDIO)); })
       .then(refresh, refresh);
   });
@@ -223,7 +346,7 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
       if (sum / (n * 3) < 12) { seekNext(); return; }
       c.toBlob(function (blob) {
         if (!blob) { finish(false); return; }
-        fetch('/api/upload?name=' + encodeURIComponent(f.name + '.thumb.jpg'), {method: 'POST', body: blob})
+        fetch('/api/upload?' + K + '&name=' + encodeURIComponent(f.name + '.thumb.jpg'), {method: 'POST', body: blob})
           .then(function () { finish(true); }, function () { finish(false); });
       }, 'image/jpeg', 0.75);
     }
@@ -236,7 +359,7 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
       if (v.requestVideoFrameCallback) { v.requestVideoFrameCallback(go); }
       setTimeout(go, 1200);
     };
-    v.src = '/v/' + encodeURIComponent(f.name);
+    v.src = '/v/' + encodeURIComponent(f.name) + '?' + K;
   }
 
   function addFiles(files) {
@@ -266,7 +389,7 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
     var job = queue.shift();
     var st = job.row.querySelector('.st'), bar = job.row.querySelector('.bar i');
     var xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/upload?name=' + encodeURIComponent(job.name));
+    xhr.open('POST', '/api/upload?' + K + '&name=' + encodeURIComponent(job.name));
     xhr.upload.onprogress = function (e) {
       if (!e.lengthComputable) return;
       var p = e.loaded / e.total * 100;
