@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TubeNest: YouTube TV app for Fire TV Stick (Vega OS) with SponsorBlock</title>
-<meta name="description" content="TubeNest is a free app for Fire TV Sticks with Vega OS. It wraps YouTube's TV site and adds ad skipping, SponsorBlock, player options and playback of your own videos.">
+<meta name="description" content="TubeNest is a free app for Fire TV Sticks with Vega OS. It wraps YouTube's TV site and adds ad skipping, SponsorBlock, phone controls and playback of your own videos.">
 <link rel="canonical" href="https://abhaykpatel4.github.io/tubenest/">
 <link rel="icon" href="img/icon.png">
 <meta property="og:type" content="website">
@@ -14,7 +14,7 @@
 <meta property="og:image" content="https://abhaykpatel4.github.io/tubenest/img/home.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"TubeNest","operatingSystem":"Vega OS (Fire TV)","applicationCategory":"MultimediaApplication","url":"https://abhaykpatel4.github.io/tubenest/","downloadUrl":"https://github.com/abhaykpatel4/tubenest/releases/latest","screenshot":"https://abhaykpatel4.github.io/tubenest/img/home.jpg","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"TubeNest","operatingSystem":"Vega OS (Fire TV)","applicationCategory":"MultimediaApplication","url":"https://abhaykpatel4.github.io/tubenest/","downloadUrl":"https://github.com/abhaykpatel4/tubenest/releases/latest","screenshot":"https://abhaykpatel4.github.io/tubenest/img/home.jpg","softwareVersion":"0.7.4","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
 </script>
 <style>
   :root { --bg: #0f0f12; --card: #1c1c22; --text: #f1f1f4; --dim: #b4b4c0; --pink: #ff5aa5; }
@@ -36,6 +36,7 @@
   figure { margin: 0; } figure img { border-radius: 14px; border: 1px solid #2c2c35; }
   figcaption { margin-top: 8px; color: var(--dim); font-size: 15px; }
   .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 26px; }
+  .phone img { max-width: 300px; }
   li { margin-bottom: 8px; max-width: 42em; }
   footer { margin-top: 64px; padding-bottom: 48px; color: var(--dim); font-size: 14px; }
 </style>
@@ -57,10 +58,11 @@
   <h2>What it adds</h2>
   <ul>
     <li><b>Ad skipping.</b> Video ads and sponsored tiles are removed.</li>
-    <li><b>SponsorBlock.</b> Sponsor messages, self-promotion, reminders, intros and end screens are skipped. You choose which.</li>
+    <li><b>SponsorBlock.</b> Sponsor messages, self-promotion, reminders, intros and end screens are skipped, and marked in colour on the timeline. You choose which.</li>
+    <li><b>Your phone as a remote.</b> Scan a QR code to search, type or speak, and to pause, skip and seek. The link is private to your TV.</li>
     <li><b>Player options.</b> Quality, speed, subtitles, audio language, shuffle and repeat are one button away.</li>
     <li><b>A cleaner menu.</b> Shorts, Live, Gaming and similar pages are hidden, and you can switch menu items on or off.</li>
-    <li><b>My Videos.</b> Upload your own videos from a phone or PC on the same Wi-Fi and play them on the TV.</li>
+    <li><b>My Videos.</b> Upload your own videos from a phone or PC on the same Wi-Fi, or play one straight from the phone without saving it.</li>
   </ul>
 
   <h2>Screenshots</h2>
@@ -68,7 +70,8 @@
     <figure><img src="img/player-options.jpg" alt="Player options panel over a video" loading="lazy"><figcaption>Player options</figcaption></figure>
     <figure><img src="img/skip-settings.jpg" alt="Skip settings with SponsorBlock categories" loading="lazy"><figcaption>Skip settings</figcaption></figure>
     <figure><img src="img/my-videos.jpg" alt="My Videos page with a QR code for uploading" loading="lazy"><figcaption>My Videos</figcaption></figure>
-    <figure><img src="img/upload-page.jpg" alt="Upload page on a phone or PC" loading="lazy"><figcaption>Upload page on a phone or PC</figcaption></figure>
+    <figure><img src="img/timeline.jpg" alt="Video timeline with skipped parts marked in colour" loading="lazy"><figcaption>Skipped parts in colour (sample marks)</figcaption></figure>
+    <figure class="phone"><img src="img/phone-page.jpg" alt="Phone page with search, playback controls and Play on the TV" loading="lazy"><figcaption>Phone page</figcaption></figure>
   </div>
 
   <h2>Which Fire TV devices does it work on?</h2>
