@@ -7,6 +7,16 @@
   if (window.__tubenest) { return; }
   window.__tubenest = true;
 
+  /* Vega lists a microphone but gives web pages no access to it. Without one in the list, YouTube
+     leaves out its voice search button and opens Search with the keyboard. */
+  var media = navigator.mediaDevices;
+  if (media && media.enumerateDevices) {
+    var listDevices = media.enumerateDevices.bind(media);
+    media.enumerateDevices = function () {
+      return listDevices().then(function (all) { return all.filter(function (d) { return d.kind !== 'audioinput'; }); });
+    };
+  }
+
   /* ---------- options ---------- */
   var DEFAULTS = {
     ads: true, sponsor: true, selfpromo: true, interaction: true, intro: true, outro: true,
@@ -309,9 +319,6 @@
     rows([''], 'transform:scale(' + SCALE + ');transform-origin:6.5rem 0;' + rowsWide + ';' + rowsHigh) +
     rows(['>yt-virtual-list'], rowsWide + ';' + rowsHigh) +
     rows([' ytlr-shelf-renderer', ' ytlr-horizontal-list-renderer', ' ytlr-horizontal-list-renderer>yt-virtual-list'], rowsWide) +
-    /* Vega gives web pages no microphone, so YouTube's voice search can't work */
-    'ytlr-search-voice{display:none !important}' +
-    'ytlr-tv-browse-renderer ytlr-search-text-box{margin-left:0 !important}ytlr-tv-browse-renderer ytlr-search-text-box>ytlr-text-box{width:27.25rem !important}' +
     /* home screen: larger search bar, clock in place of the YouTube logo; app name above the profile */
     'ytlr-tv-browse-renderer ytlr-search-bar{transform-origin:0 50%}' +
     '.tubenest-wide ytlr-tv-browse-renderer ytlr-search-bar{transform:scale(1.15)}' +
@@ -833,17 +840,6 @@
     if (menu) { stop(e); swallowUp[k] = true; open(menu); }
   }
   function stop(e) { e.preventDefault(); e.stopImmediatePropagation(); }
-  /* The hidden mic button can still get the highlight: move on to what is behind it. */
-  function passMic(k) {
-    if (!document.querySelector('ytlr-search-voice-mic-button.zylon-focus, ytlr-search-voice.zylon-focus')) { return; }
-    var left = k === 37, o = { key: left ? 'ArrowLeft' : 'ArrowRight', keyCode: left ? 37 : 39, which: left ? 37 : 39, bubbles: true, cancelable: true };
-    var to = document.activeElement || document.body;
-    to.dispatchEvent(new KeyboardEvent('keydown', o)); to.dispatchEvent(new KeyboardEvent('keyup', o));
-  }
-  window.addEventListener('keydown', function (e) {
-    var k = e.keyCode;
-    if (e.isTrusted && k >= 37 && k <= 40) { setTimeout(function () { passMic(k); }, 60); }
-  }, true);
   window.addEventListener('keydown', onKey, true);
   window.addEventListener('keyup', onKey, true);
 

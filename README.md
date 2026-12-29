@@ -45,6 +45,7 @@ Android). It wraps `youtube.com/tv` in a WebView and adds a few things the stock
 | ![Manage a video](docs/screenshots/manage-video.jpg) Manage a saved video | ![Skip settings](docs/screenshots/skip-settings.jpg) Skip settings |
 | ![Left menu settings](docs/screenshots/left-menu-settings.jpg) Left menu settings | ![Link TV and phone](docs/screenshots/link-tv-phone.jpg) Link TV & phone |
 | ![About TubeNest](docs/screenshots/about.jpg) About TubeNest | <img src="docs/screenshots/phone-page.jpg" alt="Phone page with search, playback controls and Play on the TV" width="330"><br>Phone page |
+| <img src="docs/screenshots/phone-videos.jpg" alt="Saved videos on the phone page, each with Play on TV, Play here and Delete" width="330"><br>Saved videos on the phone page | |
 
 Sample content: open movies by the [Blender Foundation / Blender Studio](https://studio.blender.org/films/).
 
