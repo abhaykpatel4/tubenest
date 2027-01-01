@@ -1,9 +1,29 @@
+<div align="center">
+
+<img src="docs/logo.png" alt="TubeNest logo" width="120">
+
 # TubeNest
 
-A lightweight YouTube TV experience for Fire TV Vega OS, with SponsorBlock, automatic ad skipping and local video playback.
+**YouTube on your Fire TV Stick with Vega OS, without the ads.**<br>
+SponsorBlock, phone control and your own videos. Fire TV Sticks based on Android are not supported.
 
-TubeNest is made only for Fire TV devices running **Vega OS** (Amazon's Linux-based Fire TV OS, not
-Android). It wraps `youtube.com/tv` in a WebView and adds a few things the stock app doesn't have:
+  <a href="https://github.com/abhaykpatel4/tubenest/releases/latest"><img src="https://img.shields.io/github/v/release/abhaykpatel4/tubenest?label=release&color=e8317a" alt="Latest release"></a>
+  <a href="https://github.com/abhaykpatel4/tubenest/releases"><img src="https://img.shields.io/github/downloads/abhaykpatel4/tubenest/total?label=downloads&color=e8317a" alt="Total downloads"></a>
+  <a href="https://github.com/abhaykpatel4/tubenest/stargazers"><img src="https://img.shields.io/github/stars/abhaykpatel4/tubenest?style=flat&label=stars&color=e8317a" alt="GitHub stars"></a>
+  <img src="https://img.shields.io/badge/Fire%20TV-Vega%20OS-b52bd6" alt="Fire TV with Vega OS">
+  <img src="https://img.shields.io/badge/React%20Native-for%20Vega-b52bd6" alt="Built with React Native for Vega">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b52bd6" alt="MIT licence"></a>
+
+[**Download**](https://github.com/abhaykpatel4/tubenest/releases/latest) · [**How to install**](INSTALL.md) · [**Website**](https://abhaykpatel4.github.io/tubenest/) · [**Screenshots**](#screenshots)
+
+<img src="docs/screenshots/home.jpg" alt="TubeNest home screen on a Fire TV Stick" width="820">
+
+</div>
+
+## What it does
+
+TubeNest is a lightweight YouTube TV experience for Fire TV devices running **Vega OS**, Amazon's Linux-based Fire TV
+system. It opens `youtube.com/tv` and adds what the standard app doesn't have:
 
 - **Ad skipping** – video ads and sponsored tiles are removed.
 - **SponsorBlock** – sponsors, self-promo, "like & subscribe" reminders, intros and end screens are
