@@ -2,9 +2,9 @@ schema-version = 1
 
 [package]
 title = "TubeNest"
-version = "0.7.5"
+version = "0.7.6"
 # Floor so local builds pass vpt validate; pass an increasing --build-number for every Appstore upload.
-build-number = 72
+build-number = 94
 id = "com.abhay.tubenest"
 icon = "@image/app_icon.png"
 

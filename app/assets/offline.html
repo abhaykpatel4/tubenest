@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920">
+<title>TubeNest - No internet</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0f0f12 url(image/loading.jpg) center / cover; color: #fff; overflow: hidden;
+    font-family: Roboto, "Helvetica Neue", Arial, sans-serif; }
+  /* a see-through popup; only the game takes the whole screen */
+  #pop { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(12,6,18,.66); }
+  #pop > div { width: 672px; padding: 42px; border-radius: 27px; background: rgba(30,22,40,.86); }
+  h1 { margin: 0 0 10px; font-size: 40px; }
+  #text { margin: 0 0 28px; font-size: 25px; line-height: 1.4; color: #cfc6d8; }
+  .opt { padding: 18px 27px; margin-top: 12px; border-radius: 15px; background: rgba(255,255,255,.09); font-size: 29px; }
+  #game { position: absolute; inset: 0; display: none; background: #0f0f12; }
+  #left { position: absolute; left: 80px; top: 108px; width: 560px; }
+  #left h1 { font-size: 56px; }
+  .opt.focus { background: #fff; color: #0f0f12; }
+  #score { margin-top: 30px; font-size: 27px; color: #b9b9c4; } #score b { color: #fff; font-size: 40px; margin: 0 34px 0 10px; }
+  #keys { margin-top: 26px; font-size: 23px; line-height: 1.6; color: #8d8d99; }
+  #board { position: absolute; right: 80px; top: 108px; width: 1080px; height: 864px; border-radius: 18px; border: 3px solid #2c2c35; overflow: hidden; }
+  #board.on { border-color: #e8317a; }
+  canvas { display: block; width: 1080px; height: 864px; }
+  #over { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center;
+    background: rgba(10,10,14,.72); font-size: 30px; color: #d6d6de; }
+  #over b { font-size: 60px; color: #fff; margin-bottom: 14px; }
+  #back { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); display: none; padding: 14px 34px; border-radius: 40px;
+    background: #1f8f4e; font-size: 28px; }
+</style>
+</head>
+<body>
+<div id="pop"><div>
+  <h1>No internet</h1>
+  <p id="text"></p>
+  <div id="menu"></div>
+</div></div>
+<div id="game">
+<div id="left">
+  <h1>Snake</h1>
+  <div id="score">Score<b id="now">0</b>Best<b id="best">0</b></div>
+  <div id="keys">Arrows: steer<br>OK: pause<br>Back: leave the game</div>
+</div>
+<div id="board"><canvas id="c" width="1080" height="864"></canvas><div id="over"></div></div>
+</div>
+<div id="back">Internet is back &middot; YouTube opens when you leave the game</div>
+<script>
+(function () {
+  function $(id) { return document.getElementById(id); }
+  function post(t) { if (window.ReactNativeWebView) { window.ReactNativeWebView.postMessage(t); } }
+  var WAIT = 'YouTube opens by itself when the connection is back. Don\u2019t press Home on the remote: Vega OS can\u2019t open TubeNest again without internet.';
+  var W = 30, H = 24, S = 36, g = $('c').getContext('2d');
+  var KEYS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+  var state = 'new'; // new, playing, paused, over
+  var inGame = false, online = false, focus = 0, best = 0;
+  var snake, dir, turns, food, score, timer = null;
+  try { best = +localStorage.getItem('snake.best') || 0; } catch (e) {}
+
+  /* ---------- game ---------- */
+  function cell(x, y, color, r) {
+    g.fillStyle = '#15151a'; g.fillRect(x * S, y * S, S, S);
+    if (!color) { return; }
+    var p = 2, a = x * S + p, b = y * S + p, n = S - 2 * p;
+    g.fillStyle = color; g.beginPath();
+    g.moveTo(a + r, b); g.arcTo(a + n, b, a + n, b + n, r); g.arcTo(a + n, b + n, a, b + n, r);
+    g.arcTo(a, b + n, a, b, r); g.arcTo(a, b, a + n, b, r); g.fill();
+  }
+  function on(x, y) { return snake.some(function (s) { return s[0] === x && s[1] === y; }); }
+  function newFood() {
+    do { food = [Math.floor(Math.random() * W), Math.floor(Math.random() * H)]; } while (on(food[0], food[1]));
+    cell(food[0], food[1], '#ffd23f', 16);
+  }
+  function reset() {
+    g.fillStyle = '#15151a'; g.fillRect(0, 0, W * S, H * S);
+    snake = []; for (var i = 0; i < 4; i++) { snake.push([12 - i, 12]); }
+    dir = [1, 0]; turns = []; score = 0;
+    snake.forEach(function (s, n) { cell(s[0], s[1], n ? '#d926e8' : '#ff5aa5', 9); });
+    newFood(); showScore();
+  }
+  function showScore() { $('now').textContent = score; $('best').textContent = best; }
+  function step() {
+    if (turns.length) { dir = turns.shift(); }
+    /* The edges are open: out on one side, in on the other. */
+    var head = snake[0], x = (head[0] + dir[0] + W) % W, y = (head[1] + dir[1] + H) % H, eats = x === food[0] && y === food[1];
+    if (!eats) { var t = snake.pop(); cell(t[0], t[1]); }
+    if (on(x, y)) { over(); return; }
+    cell(head[0], head[1], '#d926e8', 9);
+    snake.unshift([x, y]); cell(x, y, '#ff5aa5', 9);
+    if (eats) {
+      score++;
+      if (score > best) { best = score; try { localStorage.setItem('snake.best', best); } catch (e) {} }
+      showScore(); newFood();
+    }
+    timer = setTimeout(step, Math.max(75, 150 - score * 2));
+  }
+  function play() {
+    if (state === 'new' || state === 'over') { reset(); }
+    state = 'playing'; inGame = true; clearTimeout(timer); timer = setTimeout(step, 350); draw();
+  }
+  function pause() { clearTimeout(timer); if (state === 'playing') { state = 'paused'; } draw(); }
+  function over() { clearTimeout(timer); state = 'over'; draw(); }
+
+  /* ---------- menu ---------- */
+  function items() {
+    return [[state === 'paused' ? 'Continue Snake' : 'Play Snake', play],
+      ['My Videos', function () { post('open-videos'); }],
+      ['Try again', function () { $('text').textContent = 'Checking the connection\u2026'; post('try-youtube'); }]];
+  }
+  function draw() {
+    $('menu').innerHTML = items().map(function (i, n) { return '<div class="opt' + (!inGame && n === focus ? ' focus' : '') + '">' + i[0] + '</div>'; }).join('');
+    $('board').className = 'on'; $('game').style.display = inGame ? 'block' : 'none';
+    var o = $('over'), t = state === 'over' ? ['Game over', score + (score === 1 ? ' point' : ' points') + (score && score === best ? ' \u00b7 your best' : '') + ' \u00b7 OK: play again']
+      : inGame && state === 'paused' ? ['Paused', 'OK: continue \u00b7 Back: leave the game'] : null;
+    o.style.display = t ? 'flex' : 'none';
+    o.innerHTML = t ? '<b>' + t[0] + '</b>' + t[1] : '';
+    $('back').style.display = online && inGame ? 'block' : 'none';
+  }
+  function leaveGame() { pause(); inGame = false; focus = 0; draw(); if (online) { post('open-youtube'); } }
+
+  /* ---------- from the app ---------- */
+  window.__offlineBack = function () { if (inGame) { leaveGame(); } else { post('open-videos'); } };
+  window.__online = function () {
+    online = true;
+    if (!inGame) { $('text').textContent = 'The internet is back. Opening YouTube\u2026'; post('open-youtube'); }
+    draw();
+  };
+  window.__stillOffline = function (asked) {
+    online = false;
+    if (asked) { $('text').textContent = 'Still no internet. Check the Wi-Fi in the Fire TV settings.'; }
+    draw();
+  };
+
+  document.addEventListener('keydown', function (e) {
+    var k = e.key;
+    if (k !== 'Enter' && !KEYS[k]) { return; }
+    e.preventDefault();
+    if (!inGame) {
+      if (k === 'ArrowDown') { focus = Math.min(focus + 1, 2); draw(); }
+      else if (k === 'ArrowUp') { focus = Math.max(focus - 1, 0); draw(); }
+      else if (k === 'Enter' && !e.repeat) { items()[focus][1](); }
+      return;
+    }
+    if (k === 'Enter') {
+      if (e.repeat) { return; }
+      if (state === 'playing') { pause(); } else { play(); }
+    } else if (state === 'playing') {
+      var last = turns.length ? turns[turns.length - 1] : dir, d = KEYS[k];
+      /* no turning back into itself; up to two quick turns are remembered */
+      if (d[0] !== -last[0] && d[0] !== last[0] && turns.length < 2) { turns.push(d); }
+    }
+  });
+  $('text').textContent = WAIT;
+  reset(); draw(); post('offline-ready');
+  if (/game=1/.test(location.search)) { play(); }
+})();
+</script>
+</body>
+</html>

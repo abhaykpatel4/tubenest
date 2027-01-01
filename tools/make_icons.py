@@ -6,6 +6,7 @@ Usage: python make_icons.py <output_dir>
 import math
 import os
 import sys
+import zipfile
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -69,6 +70,32 @@ def background(size, radius=0):
     return bg
 
 
+def splash_background(size):
+    """Deep colours spread over the whole screen, darker towards the edges."""
+    w, h = size
+    small = Image.new("RGB", (w // 8, h // 8), (22, 6, 30))
+    sw, sh = small.size
+    # centre x, centre y, half width, half height, colour
+    for cx, cy, rx, ry, colour in (
+        (0.10, 0.12, 0.42, 0.60, (190, 16, 84)),
+        (0.90, 0.10, 0.40, 0.55, (88, 20, 190)),
+        (0.12, 0.95, 0.42, 0.50, (70, 14, 160)),
+        (0.88, 0.95, 0.46, 0.60, (196, 18, 150)),
+        (0.50, 0.50, 0.34, 0.50, (120, 12, 110)),
+    ):
+        spot = Image.new("L", small.size, 0)
+        ImageDraw.Draw(spot).ellipse([(cx - rx) * sw, (cy - ry) * sh, (cx + rx) * sw, (cy + ry) * sh], fill=165)
+        small.paste(colour, (0, 0), spot.filter(ImageFilter.GaussianBlur(sh * 0.24)))
+    shade = Image.new("L", small.size, 120)
+    ImageDraw.Draw(shade).ellipse([-sw * 0.05, -sh * 0.1, sw * 1.05, sh * 1.1], fill=20)
+    small.paste((6, 3, 10), (0, 0), shade.filter(ImageFilter.GaussianBlur(sh * 0.2)))
+    # A calmer, darker middle keeps the name easy to read.
+    middle = Image.new("L", small.size, 0)
+    ImageDraw.Draw(middle).ellipse([sw * 0.3, sh * 0.15, sw * 0.7, sh * 0.9], fill=120)
+    small.paste((16, 5, 22), (0, 0), middle.filter(ImageFilter.GaussianBlur(sh * 0.16)))
+    return small.resize(size, Image.BICUBIC).convert("RGBA")
+
+
 def font(size, bold=True):
     for name in (("segoeuib.ttf" if bold else "segoeui.ttf"), "arialbd.ttf", "arial.ttf"):
         try:
@@ -85,7 +112,7 @@ icon.alpha_composite(e, (56, 56))
 icon.save(os.path.join(OUT, "app_icon.png"), optimize=True)
 
 # Splash: 1920x1080, emblem + name.
-splash = background((1920, 1080)).convert("RGBA")
+splash = splash_background((1920, 1080))
 e = emblem(380)
 splash.alpha_composite(e, ((1920 - 380) // 2, 250))
 d = ImageDraw.Draw(splash)
@@ -94,6 +121,13 @@ f1, f2 = font(78), font(36, bold=False)
 w1 = d.textlength(title, font=f1)
 w2 = d.textlength(sub, font=f2)
 d.text(((1920 - w1) / 2, 680), title, font=f1, fill=(245, 245, 245))
-d.text(((1920 - w2) / 2, 790), sub, font=f2, fill=(170, 170, 180))
+d.text(((1920 - w2) / 2, 790), sub, font=f2, fill=(214, 200, 222))
 splash.convert("RGB").save(os.path.join(OUT, "loop00000.png"), optimize=True)
+# The same picture behind "Loading YouTube", so the start looks like one screen.
+splash.convert("RGB").save(os.path.join(OUT, "loading.jpg"), quality=90)
+# The splash screen goes into the package as a zip.
+with zipfile.ZipFile(os.path.join(OUT, "SplashScreenImages.zip"), "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("_loop/", "")
+    z.write(os.path.join(OUT, "loop00000.png"), "_loop/loop00000.png")
+    z.writestr("desc.txt", "1920 1080 1\nc 0 0 _loop\n")
 print("wrote", os.path.join(OUT, "app_icon.png"), "and", os.path.join(OUT, "loop00000.png"))

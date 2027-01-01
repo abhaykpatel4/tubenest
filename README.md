@@ -22,6 +22,9 @@ Android). It wraps `youtube.com/tv` in a WebView and adds a few things the stock
 - **Phone controls** – the same page shows what is playing, with play/pause, 10-second skips, a seek bar and next.
 - **Play from your phone** – *Play on the TV* sends a video from the phone while it plays, without saving it on
   the stick (keep the page open and the phone's screen on).
+- **No internet** – when the connection drops, a see-through popup appears over YouTube, which stays as it is and
+  carries on by itself afterwards. Meanwhile you can play Snake or open My Videos. Leaving the app asks first, because
+  Vega OS doesn't open apps without internet.
 - **My Videos** – upload your own videos to the Fire Stick from a phone or PC on the same Wi-Fi
   and play them on the TV:
   - a built-in web server (port `8080`) runs while the app is open;
@@ -45,7 +48,7 @@ Android). It wraps `youtube.com/tv` in a WebView and adds a few things the stock
 | ![Manage a video](docs/screenshots/manage-video.jpg) Manage a saved video | ![Skip settings](docs/screenshots/skip-settings.jpg) Skip settings |
 | ![Left menu settings](docs/screenshots/left-menu-settings.jpg) Left menu settings | ![Link TV and phone](docs/screenshots/link-tv-phone.jpg) Link TV & phone |
 | ![About TubeNest](docs/screenshots/about.jpg) About TubeNest | <img src="docs/screenshots/phone-page.jpg" alt="Phone page with search, playback controls and Play on the TV" width="330"><br>Phone page |
-| <img src="docs/screenshots/phone-videos.jpg" alt="Saved videos on the phone page, each with Play on TV, Play here and Delete" width="330"><br>Saved videos on the phone page | |
+| <img src="docs/screenshots/phone-videos.jpg" alt="Saved videos on the phone page, each with Play on TV, Play here and Delete" width="330"><br>Saved videos on the phone page | ![No internet popup](docs/screenshots/no-internet.jpg) No internet popup<br><br>![Snake](docs/screenshots/snake.jpg) Snake |
 
 Sample content: open movies by the [Blender Foundation / Blender Studio](https://studio.blender.org/films/).
 
@@ -114,3 +117,8 @@ videos. Uninstalling the app deletes them.
 - **Security:** the phone page has a private link; without its code the stick refuses everything. *Settings →
   Link TV & phone → Phone link* makes a new one. The connection itself is plain HTTP, not encrypted, so use it
   on a Wi-Fi network you trust.
+
+## Licence
+
+[MIT](LICENSE). `app/assets/qrcode.js` is by Kazuhiko Arase, also under the MIT licence. YouTube, Fire TV and
+SponsorBlock belong to their owners and aren't covered by it.

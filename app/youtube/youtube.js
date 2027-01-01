@@ -345,6 +345,9 @@
     '#tubenest-panel .v{opacity:.75;margin-left:1vw;white-space:nowrap}' +
     '#tubenest-panel .c{width:1vw;height:1vw;margin-right:1vw;border-radius:50%}' +
     '#tubenest-marks{position:absolute;top:0;right:0;bottom:0;left:0}#tubenest-marks div{position:absolute;top:0;bottom:0;min-width:3px}' +
+    '#tubenest-lost{position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483002;display:flex;align-items:center;justify-content:center;background:rgba(12,6,18,.66);font-family:Roboto,Arial,sans-serif;color:#fff}' +
+    '#tubenest-lost .x{width:35vw;padding:2.2vw;border-radius:1.4vw;background:rgba(30,22,40,.86)}#tubenest-lost h2{margin:0 0 .5vw;font-size:2.1vw}#tubenest-lost .p{margin-bottom:1.5vw;font-size:1.3vw;line-height:1.4;color:#cfc6d8}' +
+    '#tubenest-lost .o{padding:.95vw 1.4vw;margin-top:.6vw;border-radius:.8vw;background:rgba(255,255,255,.09);font-size:1.5vw}#tubenest-lost .o.f{background:#fff;color:#0f0f12}' +
     '#tubenest-toast{position:fixed;top:3vw;left:50%;transform:translateX(-50%);z-index:2147483001;background:rgba(15,15,15,.9);color:#fff;font:500 1.4vw Roboto,Arial,sans-serif;padding:.9vw 1.6vw;border-radius:3vw}';
   function addStyle() {
     /* YouTube's security policy blocks <style> tags; constructed sheets are allowed. */
@@ -387,6 +390,55 @@
     }
     window.ReactNativeWebView.postMessage('state:' + out);
   };
+  /* Without internet: has the video used up what was loaded? Reports the second it stopped at. */
+  var lastTime = -1, stillFor = 0;
+  setInterval(function () {
+    var p = videoId() && player(), v = p && p.querySelector('video'), t = v ? v.currentTime : -1;
+    stillFor = v && !v.paused && t === lastTime ? stillFor + 1 : 0;
+    lastTime = t;
+  }, 1000);
+  /* The app calls this again and again while there is no internet, and once when it is back. A popup
+     covers the page, which stays as it is; a video first plays what it has loaded. */
+  var lost = null, lostClosed = false, offlineNow = false;
+  window.__tubenestOffline = function (on) {
+    offlineNow = on;
+    if (on) {
+      if (!lost && !lostClosed && (!videoId() || stillFor >= 4)) { lost = { f: 0 }; drawLost(); }
+      return;
+    }
+    lost = null; lostClosed = false; drawLost();
+    if (stillFor >= 4) { var p = player(); p.seekTo(Math.max(0, lastTime), true); p.playVideo(); }
+  };
+  /* Vega blocks apps from opening without internet, so leaving needs a second thought. */
+  var HOME_HINT = 'Don\u2019t press Home on the remote: Vega OS can\u2019t open TubeNest again without internet.';
+  var LEAVE_ITEMS = [
+    ['Stay', function () { lost = null; drawLost(); }],
+    ['Leave', function () { window.ReactNativeWebView.postMessage('leave-app'); }]
+  ];
+  function askLeave() { lost = { f: 0, leave: true }; drawLost(); }
+  function lostItems() { return lost.leave ? LEAVE_ITEMS : LOST_ITEMS; }
+  var LOST_ITEMS = [
+    ['Play Snake', function () { window.ReactNativeWebView.postMessage('open-game:' + (videoId() ? Math.floor(Math.max(0, lastTime)) : '')); }],
+    ['My Videos', function () { window.ReactNativeWebView.postMessage('open-videos'); }],
+    ['Close', function () { lost = null; lostClosed = true; drawLost(); }]
+  ];
+  function drawLost() {
+    var old = document.getElementById('tubenest-lost');
+    if (!old !== !lost) { window.ReactNativeWebView.postMessage('popup:' + (lost ? 1 : 0)); }
+    if (old) { old.parentNode.removeChild(old); }
+    if (!lost) { return; }
+    var el = node('', '', document.body), box = node('x', '', el); el.id = 'tubenest-lost';
+    node('', lost.leave ? 'Leave TubeNest?' : 'No internet', box, 'h2');
+    node('p', lost.leave ? 'There is no internet. Vega OS won\u2019t let you open TubeNest again until it is back.'
+      : 'This goes away by itself when the connection is back. ' + HOME_HINT, box);
+    lostItems().forEach(function (i, n) { node('o' + (n === lost.f ? ' f' : ''), i[0], box); });
+  }
+  function lostKey(k, repeat) {
+    if (k === 38) { lost.f = Math.max(0, lost.f - 1); drawLost(); }
+    else if (k === 40) { lost.f = Math.min(lostItems().length - 1, lost.f + 1); drawLost(); }
+    else if (k === 13) { if (!repeat) { lostItems()[lost.f][1](); } }
+    else if (k === 27 || k === 8) { (lost.leave ? LEAVE_ITEMS[0] : LOST_ITEMS[2])[1](); }
+  }
   window.__tubenestControl = function (type, n) {
     var p = videoId() && player(), v = p && p.querySelector('video');
     if (!v || adPlaying()) { return; }
@@ -808,6 +860,10 @@
   function onKey(e) {
     var k = e.keyCode, down = e.type === 'keydown';
     if (!down) { if (returning && !e.isTrusted) { return; } if (swallowUp[k] || (stack.length && !away)) { swallowUp[k] = false; stop(e); } return; }
+    if (lost) { stop(e); swallowUp[k] = true; lostKey(k, e.repeat); return; }
+    /* The left menu and the account page are where Back ends. */
+    if (offlineNow && (k === 27 || k === 8) && !e.repeat && !stack.length &&
+      document.querySelector('ytlr-guide-entry-renderer.zylon-focus, ytlr-account-selector')) { stop(e); swallowUp[k] = true; askLeave(); return; }
     if (returning && !e.isTrusted) { return; } /* our own steps to the entry, see leaveSingle() */
     /* YouTube's "Clear history?" and "Reset app?" start on the confirming button, so an OK pressed
        before the question could be read doesn't count. */
@@ -925,6 +981,20 @@
 
   /* ---------- tell the app which screen is showing ---------- */
   var lastRoute = null;
+  /* Something of YouTube is on the screen: the app's loading screen can go. */
+  var shownTimer = setInterval(function () {
+    var f = document.querySelectorAll('.zylon-focus'), last = f[f.length - 1], app = document.querySelector('ytlr-app');
+    /* YouTube lays its page out before it draws anything: wait for words, and a moment more. */
+    var ready = last && last.getBoundingClientRect().width && app && app.textContent.trim().length > 20;
+    if (!ready && videoId()) { /* opened straight on a video, which shows no controls by itself */
+      var v = player() && player().querySelector('video');
+      ready = v && v.readyState > 2 && v.currentTime > 0;
+    }
+    if (ready && window.ReactNativeWebView) {
+      clearInterval(shownTimer);
+      setTimeout(function () { window.ReactNativeWebView.postMessage('shown'); }, 700);
+    }
+  }, 200);
   setInterval(function () {
     var signin = !!document.querySelector('ytlr-welcome, ytlr-url-sign-in-renderer, ytlr-qr-code-renderer, ytlr-sign-in-renderer, ytlr-account-selector');
     var r = String(location.hash || '') + (signin ? '|signin' : '');

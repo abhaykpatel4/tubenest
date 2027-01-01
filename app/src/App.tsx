@@ -1,7 +1,7 @@
 import {WebView} from '@amazon-devices/webview';
 import * as React from 'react';
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {BackHandler, StyleSheet, View} from 'react-native';
+import {ActivityIndicator, AppState, BackHandler, Dimensions, Image, StyleSheet, Text, View} from 'react-native';
 import {
   useHideSplashScreenCallback,
   usePreventHideSplashScreen,
@@ -32,7 +32,17 @@ const TV_USER_AGENT =
   '(unlike Gecko) v8/8.8.278.17-jit gles Starboard/15, ' +
   'Amazon_ATV_mt8696_2025/0 (Amazon, AFTKRT, Wireless) com.amazon.firetv.youtube/25';
 
-type Mode = 'youtube' | 'videos';
+// 'offline': the "No internet" page with a game, shown while YouTube can't be reached.
+type Mode = 'youtube' | 'videos' | 'offline';
+const px = (n: number) => Math.round((n * Dimensions.get('window').width) / 1920);
+const OFFLINE_PAGE = 'file:///pkg/assets/offline.html';
+
+/** Can YouTube be reached right now? */
+const checkOnline = (): Promise<boolean> =>
+  Promise.race([
+    fetch(`https://www.youtube.com/generate_204?${Date.now()}`).then(r => r.status === 204, () => false),
+    new Promise<boolean>(done => { setTimeout(() => done(false), 6000); }),
+  ]);
 
 // Home-ish YouTube screens where the "add videos" panel is shown.
 const isHomeRoute = (r: string) =>
@@ -49,8 +59,8 @@ export const App = () => {
   const [live, setLive] = useState(''); // set while the playing video stays on a phone
   const [key, setKey] = useState(''); // the code in the phone page's address
   const [playMode, setPlayMode] = usePlayMode();
-  const [opened, setOpened] = useState(0); // times My Videos had to be opened again
-  const pageUp = useRef(false); // the My Videos page is running
+  const [opened, setOpened] = useState(0); // times a page had to be opened again
+  const pageUp = useRef(false); // the page in the WebView is running
   const filesRef = useRef<string[]>([]); // My Videos, in the order shown
   const allFilesRef = useRef<string[]>([]); // the same, with thumbnails, subtitles and added audio
   const playedRef = useRef<string[]>([]); // played in this shuffle round
@@ -116,7 +126,7 @@ export const App = () => {
   // follows along when nothing is playing.
   const youtubeUrl = useRef(YOUTUBE_URL);
   const busyRef = useRef(false);
-  busyRef.current = !!playing || mode === 'videos' || /watch\?/.test(route);
+  busyRef.current = !!playing || mode !== 'youtube' || /watch\?/.test(route);
   const modeRef = useRef(mode);
   modeRef.current = mode;
   const keyRef = useRef(key);
@@ -135,6 +145,99 @@ export const App = () => {
     setMode('youtube');
   }, []);
   useEffect(() => { if (mode === 'videos') { youtubeUrl.current = YOUTUBE_URL; } }, [mode]);
+
+  // To YouTube from another page. Without internet that would only be a blank screen for a
+  // while, so look first; a slow answer doesn't hold it up.
+  const openYoutube = useCallback(() => {
+    const from = modeRef.current;
+    let moved = false;
+    const go = (to: Mode) => {
+      if (moved || modeRef.current !== from) { return; }
+      moved = true;
+      setOffline(false);
+      setMode(to);
+    };
+    const t = setTimeout(() => go('youtube'), 1500);
+    checkOnline().then(ok => { clearTimeout(t); go(ok ? 'youtube' : 'offline'); });
+  }, []);
+
+  // While YouTube is starting there is a loading screen. If nothing of YouTube appears and it
+  // can't be reached, show the offline page.
+  const [shownMode, setShownMode] = useState<Mode | ''>(''); // the page that is really on the screen
+  const shown = shownMode === mode;
+  const youtubeUp = useRef(false);
+  useEffect(() => {
+    setShownMode('');
+    youtubeUp.current = false;
+    if (mode !== 'youtube' || playing) { return; }
+    // In case YouTube shows a message of its own that isn't recognised.
+    const limit = setTimeout(() => setShownMode('youtube'), 40000);
+    let alive = true, failed = 0;
+    const look = () => {
+      if (!alive || youtubeUp.current) { return; }
+      checkOnline().then(ok => {
+        if (!alive || youtubeUp.current) { return; }
+        failed = ok ? 0 : failed + 1;
+        if (failed >= 2) { setMode('offline'); } else { setTimeout(look, 1500); }
+      });
+    };
+    look();
+    return () => { alive = false; clearTimeout(limit); };
+  }, [mode, playing]);
+
+  // The internet can also go while YouTube is open. YouTube stays as it is, under a popup of ours.
+  // Only the game needs the offline page; afterwards the same YouTube page opens again.
+  const [netLost, setNetLost] = useState(false);
+  const [popup, setPopup] = useState(false); // our popup covers YouTube
+  const routeRef = useRef(route);
+  routeRef.current = route;
+  const game = useRef(false); // the offline page starts with the game
+  const playGame = useCallback((seconds: string) => {
+    const at = routeRef.current.split('|')[0];
+    youtubeUrl.current = YOUTUBE_URL + at + (seconds ? `&t=${seconds}` : '');
+    game.current = true;
+    setMode('offline');
+  }, []);
+  useEffect(() => {
+    setNetLost(false);
+    setPopup(false);
+    if (mode !== 'youtube' || playing || !shown) { return; }
+    let alive = true, failed = 0, lost = false;
+    let t: ReturnType<typeof setTimeout>;
+    const look = () => {
+      checkOnline().then(ok => {
+        if (!alive) { return; }
+        // In the background (screensaver, another app) requests can fail without meaning anything.
+        if (AppState.currentState === 'background') { failed = 0; t = setTimeout(look, 5000); return; }
+        failed = ok ? 0 : failed + 1;
+        setNetLost(failed >= 2);
+        if (failed >= 2) { lost = true; }
+        if (lost && (ok || failed >= 2)) {
+          webRef.current?.injectJavaScript(`window.__tubenestOffline && window.__tubenestOffline(${!ok});true;`);
+          lost = !ok;
+        }
+        t = setTimeout(look, ok ? 5000 : 2000);
+      });
+    };
+    t = setTimeout(look, 3000);
+    return () => { alive = false; clearTimeout(t); };
+  }, [mode, playing, shown]);
+
+  useEffect(() => { if (mode !== 'offline') { game.current = false; } }, [mode]);
+
+  // On the offline page: tell it when the internet is back.
+  useEffect(() => {
+    if (mode !== 'offline' || playing) { return; }
+    let alive = true, was = false;
+    const t = setInterval(() => {
+      checkOnline().then(ok => {
+        if (!alive || ok === was) { return; }
+        was = ok;
+        webRef.current?.injectJavaScript(ok ? 'window.__online && window.__online();true;' : 'window.__stillOffline && window.__stillOffline();true;');
+      });
+    }, 4000);
+    return () => { alive = false; clearInterval(t); };
+  }, [mode, playing]);
 
   // What phones ask for, collected from the server.
   const watchedAt = useRef(0); // a phone was looking at the playback controls
@@ -284,8 +387,25 @@ export const App = () => {
 
   const onMessage = useCallback((e: WebViewMessageEvent) => {
     const data = e.nativeEvent.data;
-    if (data === 'exit-library') { setOffline(false); setMode('youtube'); return; }
-    if (data === 'need-data') { pageUp.current = true; pushList(); pushMode(); return; }
+    pageUp.current = true;
+    if (data === 'shown') { youtubeUp.current = true; setShownMode('youtube'); return; }
+    if (data === 'need-data' || data === 'offline-ready') {
+      const page: Mode = data === 'need-data' ? 'videos' : 'offline';
+      setTimeout(() => setShownMode(page), 300); // it still has to draw
+    }
+    if (data === 'leave-app') { BackHandler.exitApp(); return; }
+    if (data.startsWith('popup:')) { setPopup(data === 'popup:1'); return; }
+    if (data.startsWith('open-game:')) { playGame(data.slice(10)); return; }
+    if (data === 'exit-library' || data === 'open-youtube') { openYoutube(); return; }
+    if (data === 'open-videos') { setOffline(true); setMode('videos'); return; }
+    if (data === 'try-youtube') {
+      checkOnline().then(ok => {
+        if (ok) { openYoutube(); } else { webRef.current?.injectJavaScript('window.__stillOffline && window.__stillOffline(true);true;'); }
+      });
+      return;
+    }
+    if (data === 'offline-ready') { return; }
+    if (data === 'need-data') { pushList(); pushMode(); return; }
     if (data === 'need-link') { pushLink(); return; }
     if (data === 'new-link') { readKey('POST'); return; }
     if (data.startsWith('state:')) { sendState(data.slice(6)); return; }
@@ -298,14 +418,19 @@ export const App = () => {
       failedRef.current = 0;
       setPlaying(data.slice(5));
     }
-  }, [pushList, pushMode, cycleMode, sendSegments, removeFiles, pushLink, readKey, sendState]);
+  }, [pushList, pushMode, cycleMode, sendSegments, removeFiles, pushLink, readKey, sendState, openYoutube, playGame]);
 
-  // When ☰ is pressed while YouTube is still starting, the WebView sometimes never loads
-  // My Videos. The page reports within a second, so open it again if it stays silent.
+  // Now and then a new WebView never starts loading its page. A healthy one reports within about a
+  // second, so open it again if it stays silent; YouTube gets more time with each try, for slow internet.
+  const tries = useRef({mode, count: 0});
   useEffect(() => {
-    if (mode !== 'videos' || playing) { return; }
+    if (playing) { return; }
+    if (tries.current.mode !== mode) { tries.current = {mode, count: 0}; }
     pageUp.current = false;
-    const t = setTimeout(() => { if (!pageUp.current) { setOpened(n => n + 1); } }, 3000);
+    const wait = mode === 'youtube' ? 4000 * 2 ** Math.min(tries.current.count, 3) : 3000;
+    const t = setTimeout(() => {
+      if (!pageUp.current) { tries.current.count += 1; setOpened(n => n + 1); }
+    }, wait);
     return () => clearTimeout(t);
   }, [mode, playing, opened]);
 
@@ -329,8 +454,11 @@ export const App = () => {
         web?.injectJavaScript('window.__tubenestPanel && window.__tubenestPanel();true;');
         return;
       }
-      setOffline(false);
-      setMode(m => (m === 'youtube' ? 'videos' : 'youtube'));
+      if (mode === 'videos') { openYoutube(); return; }
+      setOffline(mode === 'offline');
+      setMode('videos');
+    } else if (mode === 'offline' && evt.eventType === 'back') {
+      web?.injectJavaScript('window.__offlineBack && window.__offlineBack();true;');
     } else if (mode === 'videos' && evt.eventType === 'back') {
       web?.injectJavaScript('window.__libBack && window.__libBack();true;');
     } else if (mode === 'videos' && evt.eventType === 'playpause') {
@@ -340,7 +468,7 @@ export const App = () => {
 
   // Back inside My Videos returns to YouTube instead of closing the app.
   useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => mode === 'videos' || !!playing);
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => mode !== 'youtube' || !!playing);
     return () => sub.remove();
   }, [mode, playing]);
 
@@ -349,13 +477,14 @@ export const App = () => {
     ['127.0.0.1', ip].filter(Boolean).map(h => `http://${h}:${PORT}/v/${encodeURIComponent(name)}`);
   const extras = playing && !live ? extrasFor(playing, allFilesRef.current) : {};
 
+  const watching = /watch\?/.test(route);
   const showPanel = mode === 'youtube' && isHomeRoute(route);
 
   return (
     <View style={[styles.container, playing ? styles.clear : null]}>
       {playing ? null : (
       <WebView
-        key={mode === 'videos' ? `videos${opened}` : mode}
+        key={`${mode}${opened}`}
         ref={webRef}
         style={styles.webview}
         allowSystemKeyEvents
@@ -369,22 +498,19 @@ export const App = () => {
         mixedContentMode="always"
         userAgent={mode === 'youtube' ? TV_USER_AGENT : undefined}
         injectedJavaScriptBeforeContentLoaded={mode === 'youtube' ? YOUTUBE_SCRIPT : 'true;'}
-        source={{uri: mode === 'youtube' ? youtubeUrl.current : videosUrlRef.current}}
+        source={{uri: mode === 'youtube' ? youtubeUrl.current : mode === 'offline' ? OFFLINE_PAGE + (game.current ? '?game=1' : '') : videosUrlRef.current}}
         onMessage={onMessage}
         onLoad={() => {
           hideSplashScreenCallback();
-          if (mode === 'youtube') { webRef.current?.injectJavaScript(YOUTUBE_SCRIPT); } else { pushList(); pushMode(); }
+          if (mode === 'youtube') { webRef.current?.injectJavaScript(YOUTUBE_SCRIPT); }
+          if (mode === 'videos') { pushList(); pushMode(); }
         }}
         onError={({nativeEvent: {code, url, description}}: WebViewErrorEvent) => {
           console.error(`[TubeNest onError]: (${code}: ${url}) ${description}`);
           hideSplashScreenCallback();
-          // YouTube itself could not load (no internet): open My Videos instead,
-          // which works offline. Errors from YouTube's own sub-requests are ignored.
+          // YouTube itself could not load (no internet). Errors from its own sub-requests are ignored.
           const u = String(url || '');
-          if (mode === 'youtube' && (u === '' || u.startsWith(YOUTUBE_URL))) {
-            setOffline(true);
-            setMode('videos');
-          }
+          if (mode === 'youtube' && (u === '' || u.startsWith(YOUTUBE_URL))) { setMode('offline'); }
         }}
       />
       )}
@@ -414,7 +540,22 @@ export const App = () => {
           }}
         />
       ) : null}
-      {showPanel && !playing && (!link || serverError) ? <ServerNotice error={serverError} /> : null}
+      {!playing && !shown ? (
+        <View style={styles.loading} pointerEvents="none">
+          <Image source={require('../assets/image/loading.jpg')} style={styles.loadingImage} resizeMode="cover" />
+          <View style={styles.loadingRow}>
+            <ActivityIndicator size="small" color="#ffffff" />
+            <Text style={styles.loadingText}>{mode === 'videos' ? 'Opening My Videos…' : mode === 'youtube' ? 'Loading YouTube…' : 'Loading…'}</Text>
+          </View>
+        </View>
+      ) : null}
+      {netLost && !popup && !playing ? ( // stays until the connection is back, also after closing the popup
+        <View style={[styles.lost, watching ? null : styles.lostHigh]} pointerEvents="none">
+          <View style={styles.lostDot} />
+          <Text style={styles.lostText}>{watching ? 'No internet · the video plays as far as it is loaded' : 'No internet'}</Text>
+        </View>
+      ) : null}
+      {showPanel && shown && !playing && (!link || serverError) ? <ServerNotice error={serverError} /> : null}
     </View>
   );
 };
@@ -422,5 +563,14 @@ export const App = () => {
 const styles = StyleSheet.create({
   container: {flex: 1, backgroundColor: '#000000'},
   clear: {backgroundColor: 'transparent'},
+  lost: {position: 'absolute', top: px(36), alignSelf: 'center', flexDirection: 'row', alignItems: 'center', paddingHorizontal: px(34), paddingVertical: px(14), borderRadius: px(40), backgroundColor: 'rgba(150,24,40,0.94)'},
+  // Above the search bar, between the app's name and the clock.
+  lostHigh: {top: px(6), paddingVertical: px(5), paddingHorizontal: px(26)},
+  lostDot: {width: px(14), height: px(14), borderRadius: px(7), marginRight: px(14), backgroundColor: '#ffffff'},
+  lostText: {color: '#ffffff', fontSize: px(28)},
+  loading: {...StyleSheet.absoluteFillObject, backgroundColor: '#16061e'},
+  loadingImage: {position: 'absolute', left: 0, top: 0, width: px(1920), height: px(1080)},
+  loadingRow: {position: 'absolute', left: 0, right: 0, top: px(905), flexDirection: 'row', justifyContent: 'center', alignItems: 'center'},
+  loadingText: {marginLeft: px(22), color: '#ece2f2', fontSize: px(32)},
   webview: {flex: 1, backgroundColor: '#000000'},
 });
