@@ -7,3 +7,5 @@ buildinfo.json
 CMakeUserPresets.json
 tools/icons/
 .DS_Store
+CLAUDE.local.md
+docs/claude/history.md
